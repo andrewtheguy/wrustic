@@ -40,9 +40,8 @@ use crate::cli::{parse_cli, usage};
 use crate::config::{ConfigLock, Paths};
 use crate::repo::{
     ContentRow, delete_snapshot, diff_snapshots, edit_snapshot_tags, get_file_details, list_tree,
-    load_snapshots, merge_snapshots,
-    open_indexed, preview_snapshot_contents, snapshot_delete_info, snapshot_root_tree,
-    unlock, verify_profile,
+    load_snapshots, merge_snapshots, open_indexed, preview_snapshot_contents, snapshot_delete_info,
+    snapshot_root_tree, unlock, verify_profile,
 };
 use crate::ui::render;
 
@@ -435,14 +434,13 @@ fn run(
                     // A snapshot to land on by id — the one a merge just
                     // created — wins over the remembered row; an active
                     // filter may hide it, and then the row is the fallback.
-                    let by_id = app.post_reload_select_id.take().and_then(|id| {
-                        visible.iter().position(|&abs| app.snapshots[abs].id == id)
-                    });
+                    let by_id = app
+                        .post_reload_select_id
+                        .take()
+                        .and_then(|id| visible.iter().position(|&abs| app.snapshots[abs].id == id));
                     if len > 0 {
                         let idx = by_id.unwrap_or_else(|| {
-                            app.post_delete_select
-                                .map(|i| i.min(len - 1))
-                                .unwrap_or(0)
+                            app.post_delete_select.map(|i| i.min(len - 1)).unwrap_or(0)
                         });
                         app.list_state.select(Some(idx));
                     } else {
@@ -514,16 +512,14 @@ fn run(
 
         if matches!(app.screen, Screen::SnapshotDeleteLoading) {
             let Some(snap_id) = app.delete_target.clone() else {
-                app.screen = Screen::SnapshotDeleteError(
-                    "No snapshot selected for deletion.".into(),
-                );
+                app.screen =
+                    Screen::SnapshotDeleteError("No snapshot selected for deletion.".into());
                 continue;
             };
             let idx = app.loading_index;
             let Some((_, profile)) = app.config.profile_at(idx) else {
-                app.screen = Screen::SnapshotDeleteError(
-                    "Selected profile no longer exists.".into(),
-                );
+                app.screen =
+                    Screen::SnapshotDeleteError("Selected profile no longer exists.".into());
                 continue;
             };
             let limit = app.delete_preview_limit;
@@ -560,16 +556,14 @@ fn run(
 
         if matches!(app.screen, Screen::SnapshotDeleting) {
             let Some(snapshot_id) = app.delete_target.take() else {
-                app.screen = Screen::SnapshotDeleteError(
-                    "No snapshot selected for deletion.".into(),
-                );
+                app.screen =
+                    Screen::SnapshotDeleteError("No snapshot selected for deletion.".into());
                 continue;
             };
             let idx = app.loading_index;
             let Some((_, profile)) = app.config.profile_at(idx) else {
-                app.screen = Screen::SnapshotDeleteError(
-                    "Selected profile no longer exists.".into(),
-                );
+                app.screen =
+                    Screen::SnapshotDeleteError("Selected profile no longer exists.".into());
                 continue;
             };
             match delete_snapshot(profile, &snapshot_id) {
@@ -725,9 +719,10 @@ fn run(
                     continue;
                 }
                 UnlockReturn::Smb => app.smb_pending.as_ref().map(|p| p.profile.clone()),
-                UnlockReturn::Delete | UnlockReturn::TagEdit | UnlockReturn::Merge => {
-                    app.config.profile_at(app.loading_index).map(|(_, p)| p.clone())
-                }
+                UnlockReturn::Delete | UnlockReturn::TagEdit | UnlockReturn::Merge => app
+                    .config
+                    .profile_at(app.loading_index)
+                    .map(|(_, p)| p.clone()),
             };
             let Some(profile) = profile else {
                 let msg = "Selected profile no longer exists.".to_string();
@@ -792,8 +787,7 @@ fn run(
             };
             let (Some(first), Some(second)) = (first, second) else {
                 app.clear_compare_scratch();
-                app.screen =
-                    Screen::Error("Compare flow lost a snapshot id mid-flight.".into());
+                app.screen = Screen::Error("Compare flow lost a snapshot id mid-flight.".into());
                 continue;
             };
             let diff_result = (|| {
@@ -960,8 +954,7 @@ fn run(
                     app.prune_tracker = None;
                     app.prune_progress = None;
                     app.prune_started = None;
-                    app.screen =
-                        Screen::PruneError("prune worker exited without reporting".into());
+                    app.screen = Screen::PruneError("prune worker exited without reporting".into());
                 }
             }
             continue;
@@ -1119,7 +1112,9 @@ mod tests {
     use super::*;
 
     fn key(code: KeyCode, modifiers: KeyModifiers, kind: KeyEventKind) -> Event {
-        Event::Key(crossterm::event::KeyEvent::new_with_kind(code, modifiers, kind))
+        Event::Key(crossterm::event::KeyEvent::new_with_kind(
+            code, modifiers, kind,
+        ))
     }
 
     fn press(code: KeyCode) -> Event {
@@ -1138,14 +1133,20 @@ mod tests {
             lossy,
             "Merged into 01234567, sources kept. Not carried over: generic_attributes"
         );
-        assert!(lossy.chars().count() <= 78, "must fit an 80-column bottom bar");
+        assert!(
+            lossy.chars().count() <= 78,
+            "must fit an 80-column bottom bar"
+        );
 
         let open = merge_notice(id, &[], true);
         assert_eq!(
             open,
             "Merged into 01234567, sources kept. A late write is possible: docs/locking.md"
         );
-        assert!(open.chars().count() <= 78, "must fit an 80-column bottom bar");
+        assert!(
+            open.chars().count() <= 78,
+            "must fit an 80-column bottom bar"
+        );
         // Both at once still fit, the late write ahead of what a longer
         // list of fields would push past the edge.
         let both = merge_notice(id, &["generic_attributes".to_string()], true);
@@ -1153,7 +1154,10 @@ mod tests {
             both,
             "Merged 01234567. Late write possible: docs/locking.md. Lost generic_attributes"
         );
-        assert!(both.chars().count() <= 78, "must fit an 80-column bottom bar");
+        assert!(
+            both.chars().count() <= 78,
+            "must fit an 80-column bottom bar"
+        );
     }
 
     fn coalesce(first: Event, queued: Vec<Event>) -> (Event, Option<Event>) {
@@ -1166,16 +1170,28 @@ mod tests {
         let (event, held) = coalesce(
             press(KeyCode::Char('a')),
             vec![
-                key(KeyCode::Char('a'), KeyModifiers::NONE, KeyEventKind::Release),
+                key(
+                    KeyCode::Char('a'),
+                    KeyModifiers::NONE,
+                    KeyEventKind::Release,
+                ),
                 press(KeyCode::Enter),
                 key(KeyCode::Char('Q'), KeyModifiers::SHIFT, KeyEventKind::Press),
-                key(KeyCode::Char('@'), KeyModifiers::CONTROL | KeyModifiers::ALT, KeyEventKind::Press),
+                key(
+                    KeyCode::Char('@'),
+                    KeyModifiers::CONTROL | KeyModifiers::ALT,
+                    KeyEventKind::Press,
+                ),
                 press(KeyCode::Down),
                 press(KeyCode::Char('z')),
             ],
         );
         assert_eq!(event, Event::Paste("a\nQ@".into()));
-        assert_eq!(held, Some(press(KeyCode::Down)), "the run ends at the first non-text key");
+        assert_eq!(
+            held,
+            Some(press(KeyCode::Down)),
+            "the run ends at the first non-text key"
+        );
     }
 
     #[test]
@@ -1198,13 +1214,25 @@ mod tests {
         let a = press(KeyCode::Char('a'));
         assert_eq!(coalesce(a.clone(), vec![]), (a.clone(), None));
         // Only a release behind it: still one typed key.
-        let release = key(KeyCode::Char('a'), KeyModifiers::NONE, KeyEventKind::Release);
+        let release = key(
+            KeyCode::Char('a'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
         assert_eq!(coalesce(a.clone(), vec![release]), (a.clone(), None));
 
-        let ctrl_c = key(KeyCode::Char('c'), KeyModifiers::CONTROL, KeyEventKind::Press);
+        let ctrl_c = key(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL,
+            KeyEventKind::Press,
+        );
         assert_eq!(coalesce(ctrl_c.clone(), vec![a.clone()]), (ctrl_c, None));
         // A shortcut behind typed text ends the run rather than joining it.
-        let ctrl_c = key(KeyCode::Char('c'), KeyModifiers::CONTROL, KeyEventKind::Press);
+        let ctrl_c = key(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL,
+            KeyEventKind::Press,
+        );
         assert_eq!(coalesce(a.clone(), vec![ctrl_c.clone()]), (a, Some(ctrl_c)));
     }
 

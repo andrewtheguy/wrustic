@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use rustic_core::{
-    BackupOptions, ConfigOptions, Credentials, KeyOptions, PathList, Repository,
-    RepositoryOptions, SnapshotOptions,
+    BackupOptions, ConfigOptions, Credentials, KeyOptions, PathList, Repository, RepositoryOptions,
+    SnapshotOptions,
 };
 use sha2::{Digest, Sha256};
 
@@ -161,8 +161,8 @@ impl TestRepo {
         return Ok(out);
 
         fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<()> {
-            let entries = std::fs::read_dir(dir)
-                .with_context(|| format!("listing {}", dir.display()))?;
+            let entries =
+                std::fs::read_dir(dir).with_context(|| format!("listing {}", dir.display()))?;
             for entry in entries {
                 let entry =
                     entry.with_context(|| format!("reading an entry of {}", dir.display()))?;

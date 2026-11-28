@@ -13,7 +13,7 @@ jobs:
       release_tag: ${{ steps.version.outputs.new }}
       is_prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -97,7 +97,7 @@ jobs:
             features: "--features keychain,smb-tun"
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -276,7 +276,7 @@ jobs:
           mv dist/* out/
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wrustic-${{ matrix.label }}
           path: out/*
@@ -287,7 +287,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: wrustic-*
           path: artifacts

@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use base64::Engine;
 use ratatui::{
-    crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    crossterm::event::{
+        Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    },
     layout::Rect,
     widgets::{ListState, TableState},
 };
@@ -14,7 +16,10 @@ use tui_input::backend::crossterm::EventHandler;
 use crate::config::{self, BackendKind, Config, ConfigLock, PassphraseMeta, Paths, Profile};
 use crate::crypto::Cipher;
 use crate::passphrase::{self, PassphrasePhase};
-use crate::repo::{ContentKind, ContentRow, ContentsPreview, DeleteSnapshotInfo, DiffChange, DiffSummary, FileDetails, SnapshotRow};
+use crate::repo::{
+    ContentKind, ContentRow, ContentsPreview, DeleteSnapshotInfo, DiffChange, DiffSummary,
+    FileDetails, SnapshotRow,
+};
 use crate::share::{self, SHARE_TTL, ShareHandle, ShareTarget};
 use crate::smb;
 
@@ -210,8 +215,12 @@ fn click_to_index(
     // bottom/right border.
     let inner_top = list_area.y.checked_add(1)?.checked_add(header_rows)?;
     let inner_left = list_area.x.checked_add(1)?;
-    let inner_bottom = list_area.y.saturating_add(list_area.height.saturating_sub(1));
-    let inner_right = list_area.x.saturating_add(list_area.width.saturating_sub(1));
+    let inner_bottom = list_area
+        .y
+        .saturating_add(list_area.height.saturating_sub(1));
+    let inner_right = list_area
+        .x
+        .saturating_add(list_area.width.saturating_sub(1));
     if row < inner_top || row >= inner_bottom {
         return None;
     }
@@ -230,15 +239,27 @@ pub(crate) trait Scrollable {
 }
 
 impl Scrollable for ListState {
-    fn select(&mut self, index: Option<usize>) { ListState::select(self, index); }
-    fn offset(&self) -> usize { ListState::offset(self) }
-    fn offset_mut(&mut self) -> &mut usize { ListState::offset_mut(self) }
+    fn select(&mut self, index: Option<usize>) {
+        ListState::select(self, index);
+    }
+    fn offset(&self) -> usize {
+        ListState::offset(self)
+    }
+    fn offset_mut(&mut self) -> &mut usize {
+        ListState::offset_mut(self)
+    }
 }
 
 impl Scrollable for TableState {
-    fn select(&mut self, index: Option<usize>) { TableState::select(self, index); }
-    fn offset(&self) -> usize { TableState::offset(self) }
-    fn offset_mut(&mut self) -> &mut usize { TableState::offset_mut(self) }
+    fn select(&mut self, index: Option<usize>) {
+        TableState::select(self, index);
+    }
+    fn offset(&self) -> usize {
+        TableState::offset(self)
+    }
+    fn offset_mut(&mut self) -> &mut usize {
+        TableState::offset_mut(self)
+    }
 }
 
 fn page_select(state: &mut impl Scrollable, len: usize, forward: bool, page_size: usize) {
@@ -654,7 +675,8 @@ impl App {
     fn load_config_or_set_fatal(&mut self) {
         let Some(cipher) = self.cipher.as_ref() else {
             self.error_is_fatal = true;
-            self.screen = Screen::Error("internal: cipher not initialized before config load".into());
+            self.screen =
+                Screen::Error("internal: cipher not initialized before config load".into());
             return;
         };
         match config::load(&self.paths, cipher) {
@@ -827,7 +849,11 @@ impl App {
             let s: [u8; 32] = rand::random();
             s.to_vec()
         } else {
-            let meta = self.config.passphrase.as_ref().expect("unlock requires meta");
+            let meta = self
+                .config
+                .passphrase
+                .as_ref()
+                .expect("unlock requires meta");
             match base64::engine::general_purpose::STANDARD.decode(&meta.salt) {
                 Ok(s) => s,
                 Err(e) => {
@@ -855,7 +881,11 @@ impl App {
                 instance_sig: instance_sig.clone(),
                 salt: base64::engine::general_purpose::STANDARD.encode(&salt),
             };
-            self.cipher = Some(Cipher::new(config_key, self.passphrase_instance_value.clone(), &instance_sig));
+            self.cipher = Some(Cipher::new(
+                config_key,
+                self.passphrase_instance_value.clone(),
+                &instance_sig,
+            ));
             self.load_config_or_set_fatal();
             self.config.passphrase = Some(meta);
             if let Some(cipher) = self.cipher.as_ref()
@@ -870,20 +900,20 @@ impl App {
             #[cfg(feature = "keychain")]
             if self.keychain_enabled()
                 && self.save_to_keychain
-                && let Err(e) = crate::keychain::save_passphrase(
-                    &self.passphrase_instance_value,
-                    &passphrase,
-                )
+                && let Err(e) =
+                    crate::keychain::save_passphrase(&self.passphrase_instance_value, &passphrase)
             {
-                self.screen = Screen::Error(format!("Keychain unavailable \u{2014} passphrase not saved: {e}"));
+                self.screen = Screen::Error(format!(
+                    "Keychain unavailable \u{2014} passphrase not saved: {e}"
+                ));
             }
         } else {
-            let meta = self.config.passphrase.as_ref().expect("unlock requires meta");
-            if !passphrase::verify_instance_sig(
-                &meta.instance,
-                &config_key,
-                &meta.instance_sig,
-            ) {
+            let meta = self
+                .config
+                .passphrase
+                .as_ref()
+                .expect("unlock requires meta");
+            if !passphrase::verify_instance_sig(&meta.instance, &config_key, &meta.instance_sig) {
                 let message = match self.passphrase_env_source {
                     Some(source) => format!("Wrong passphrase from {source} — type it instead."),
                     None => "Wrong passphrase (or config.toml was corrupted).".to_string(),
@@ -901,7 +931,9 @@ impl App {
                 && self.save_to_keychain
                 && let Err(e) = crate::keychain::save_passphrase(&instance, &passphrase)
             {
-                self.screen = Screen::Error(format!("Keychain unavailable \u{2014} passphrase not saved: {e}"));
+                self.screen = Screen::Error(format!(
+                    "Keychain unavailable \u{2014} passphrase not saved: {e}"
+                ));
             }
         }
         self.clear_passphrase_scratch();
@@ -952,7 +984,9 @@ impl App {
     }
 
     fn load_profile_into_scratch(&mut self, idx: usize) {
-        let Some((name, p)) = self.config.profile_at(idx) else { return };
+        let Some((name, p)) = self.config.profile_at(idx) else {
+            return;
+        };
         self.new_profile_name = Input::new(name.clone());
         self.password = Input::new(p.password().to_string());
         self.backend_kind = p.backend_kind();
@@ -1041,9 +1075,7 @@ impl App {
         let name = self.new_profile_name.value().to_string();
 
         if self.editing_original_name.is_none() && self.config.has_profile(&name) {
-            self.screen = Screen::Error(format!(
-                "A profile named '{name}' already exists."
-            ));
+            self.screen = Screen::Error(format!("A profile named '{name}' already exists."));
             return;
         }
 
@@ -1107,7 +1139,9 @@ impl App {
     fn page_step(&self) -> usize {
         let h = self.list_area.map(|r| r.height).unwrap_or(0);
         // height - 2 borders - column header rows, with a floor of 1 row.
-        h.saturating_sub(2).saturating_sub(self.list_header_rows).max(1) as usize
+        h.saturating_sub(2)
+            .saturating_sub(self.list_header_rows)
+            .max(1) as usize
     }
 
     fn delete_preview_len(&self) -> usize {
@@ -1254,7 +1288,10 @@ impl App {
             let id = id.as_deref()?;
             self.snapshots.iter().position(|s| s.id == id)
         };
-        let (a, b) = (index_of(&self.merge_first_id)?, index_of(&self.merge_second_id)?);
+        let (a, b) = (
+            index_of(&self.merge_first_id)?,
+            index_of(&self.merge_second_id)?,
+        );
         Some((&self.snapshots[a.min(b)], &self.snapshots[a.max(b)]))
     }
 
@@ -1353,9 +1390,10 @@ impl App {
     }
 
     fn activate_filter_value(&mut self) {
-        if let (Some(kind), Some(idx)) =
-            (self.filter_pending_kind, self.filter_picker_state.selected())
-            && let Some(value) = self.filter_values.get(idx).cloned()
+        if let (Some(kind), Some(idx)) = (
+            self.filter_pending_kind,
+            self.filter_picker_state.selected(),
+        ) && let Some(value) = self.filter_values.get(idx).cloned()
         {
             self.snapshot_filter = Some(match kind {
                 FilterKind::Host => SnapshotFilter::Host(value),
@@ -1643,7 +1681,9 @@ impl App {
             return true;
         }
         if let Some(reason) = server.tun_stopped() {
-            self.stop_smb_server_with(format!("The server stopped: the packet tunnel went away ({reason})."));
+            self.stop_smb_server_with(format!(
+                "The server stopped: the packet tunnel went away ({reason})."
+            ));
             return true;
         }
         if server.lock_poisoned() {
@@ -1658,7 +1698,9 @@ impl App {
                  restic processes may treat it as stale and remove it. The server keeps \
                  running; share the snapshot again once the repository is reachable."
             ));
-            self.notice = Some(format!("Snapshot {short} was taken out of the SMB share — m for why."));
+            self.notice = Some(format!(
+                "Snapshot {short} was taken out of the SMB share — m for why."
+            ));
             return true;
         }
         false
@@ -1739,11 +1781,16 @@ impl App {
         };
         let Some(server) = self.smb_server.as_mut() else {
             self.smb_pending = None;
-            self.smb_error = Some("The SMB server is off; turn it on with o and share again.".into());
+            self.smb_error =
+                Some("The SMB server is off; turn it on with o and share again.".into());
             self.screen = Screen::SmbShare;
             return;
         };
-        match server.share_snapshot(&pending.profile_name, &pending.profile, &pending.snapshot_id) {
+        match server.share_snapshot(
+            &pending.profile_name,
+            &pending.profile,
+            &pending.snapshot_id,
+        ) {
             Ok(()) => {
                 self.smb_pending = None;
                 self.smb_error = None;
@@ -1848,7 +1895,10 @@ impl App {
             let pasted: String = text.chars().filter(|c| !c.is_control()).collect();
             let cursor = input.cursor();
             let value = input.value();
-            let at = value.char_indices().nth(cursor).map_or(value.len(), |(i, _)| i);
+            let at = value
+                .char_indices()
+                .nth(cursor)
+                .map_or(value.len(), |(i, _)| i);
             let spliced = format!("{}{pasted}{}", &value[..at], &value[at..]);
             *input = Input::new(spliced).with_cursor(cursor + pasted.chars().count());
         }
@@ -1901,7 +1951,8 @@ impl App {
                     self.quit = true;
                 }
                 _ => {
-                    self.passphrase_instance_input.handle_event(&Event::Key(key));
+                    self.passphrase_instance_input
+                        .handle_event(&Event::Key(key));
                 }
             },
 
@@ -1943,42 +1994,44 @@ impl App {
                 }
             }
 
-            Screen::PassphraseUnlock => if self.keychain_enabled() {
-                let n: usize = 2;
-                match key.code {
-                    KeyCode::Tab | KeyCode::Down => {
-                        self.field_focus = (self.field_focus + 1) % n;
-                    }
-                    KeyCode::BackTab | KeyCode::Up => {
-                        self.field_focus = (self.field_focus + n - 1) % n;
-                    }
-                    KeyCode::Char(' ') if self.field_focus == 1 => {
-                        self.save_to_keychain = !self.save_to_keychain;
-                    }
-                    KeyCode::Enter => {
-                        if self.field_focus == 1 {
+            Screen::PassphraseUnlock => {
+                if self.keychain_enabled() {
+                    let n: usize = 2;
+                    match key.code {
+                        KeyCode::Tab | KeyCode::Down => {
+                            self.field_focus = (self.field_focus + 1) % n;
+                        }
+                        KeyCode::BackTab | KeyCode::Up => {
+                            self.field_focus = (self.field_focus + n - 1) % n;
+                        }
+                        KeyCode::Char(' ') if self.field_focus == 1 => {
                             self.save_to_keychain = !self.save_to_keychain;
-                        } else {
-                            self.submit_passphrase_unlock();
+                        }
+                        KeyCode::Enter => {
+                            if self.field_focus == 1 {
+                                self.save_to_keychain = !self.save_to_keychain;
+                            } else {
+                                self.submit_passphrase_unlock();
+                            }
+                        }
+                        KeyCode::Esc => {
+                            self.quit = true;
+                        }
+                        _ => {
+                            if self.field_focus == 0 {
+                                self.passphrase_input.handle_event(&Event::Key(key));
+                            }
                         }
                     }
-                    KeyCode::Esc => {
-                        self.quit = true;
-                    }
-                    _ => {
-                        if self.field_focus == 0 {
+                } else {
+                    match key.code {
+                        KeyCode::Enter => self.submit_passphrase_unlock(),
+                        KeyCode::Esc => {
+                            self.quit = true;
+                        }
+                        _ => {
                             self.passphrase_input.handle_event(&Event::Key(key));
                         }
-                    }
-                }
-            } else {
-                match key.code {
-                    KeyCode::Enter => self.submit_passphrase_unlock(),
-                    KeyCode::Esc => {
-                        self.quit = true;
-                    }
-                    _ => {
-                        self.passphrase_input.handle_event(&Event::Key(key));
                     }
                 }
             }
@@ -2095,15 +2148,16 @@ impl App {
                 // which this process's own SMB share would refuse them. Said up
                 // front rather than as a lock error offering `u`, which cannot
                 // remove a lock that is live.
-                KeyCode::Char(c @ ('d' | 'p' | 't'))
-                    if self.smb_shared_here().is_some() =>
-                {
+                KeyCode::Char(c @ ('d' | 'p' | 't')) if self.smb_shared_here().is_some() => {
                     let short = self
                         .smb_shared_here()
                         .map(|s| s.short_id.clone())
                         .unwrap_or_default();
                     self.screen = match c {
-                        'd' => Screen::SnapshotDeleteError(Self::smb_blocks("deleting a snapshot", &short)),
+                        'd' => Screen::SnapshotDeleteError(Self::smb_blocks(
+                            "deleting a snapshot",
+                            &short,
+                        )),
                         'p' => Screen::PruneError(Self::smb_blocks("prune", &short)),
                         _ => Screen::SnapshotTagError(Self::smb_blocks("editing tags", &short)),
                     };
@@ -2150,7 +2204,11 @@ impl App {
                         return;
                     }
                     self.clear_compare_scratch();
-                    let pos = self.list_state.selected().unwrap_or(0).min(visible.len() - 1);
+                    let pos = self
+                        .list_state
+                        .selected()
+                        .unwrap_or(0)
+                        .min(visible.len() - 1);
                     let abs = visible[pos];
                     let s = &self.snapshots[abs];
                     self.compare_first_id = Some(s.id.clone());
@@ -2710,9 +2768,8 @@ impl App {
                         return;
                     }
                     if self.config.has_profile(&name) {
-                        self.screen = Screen::Error(format!(
-                            "A profile named '{name}' already exists."
-                        ));
+                        self.screen =
+                            Screen::Error(format!("A profile named '{name}' already exists."));
                         return;
                     }
                     self.new_profile_name = Input::new(name);
@@ -2792,8 +2849,7 @@ impl App {
                     }
                     KeyCode::Esc => self.cancel_from_first_backend_input(),
                     KeyCode::Enter => {
-                        self.s3_endpoint =
-                            Input::new(self.s3_endpoint.value().trim().to_string());
+                        self.s3_endpoint = Input::new(self.s3_endpoint.value().trim().to_string());
                         self.s3_bucket = Input::new(self.s3_bucket.value().trim().to_string());
                         self.s3_region = Input::new(self.s3_region.value().trim().to_string());
                         self.s3_root = Input::new(self.s3_root.value().trim().to_string());
@@ -2878,17 +2934,15 @@ impl App {
                             .expect("name_at hit must exist");
                         let Some(cipher) = self.cipher.as_ref() else {
                             self.config.profiles.insert(name, removed);
-                            self.screen = Screen::Error(
-                                "internal: no cipher available for save".into(),
-                            );
+                            self.screen =
+                                Screen::Error("internal: no cipher available for save".into());
                             return;
                         };
                         match config::save(&self.config, &self.paths, cipher) {
                             Ok(()) => self.enter_home(),
                             Err(e) => {
                                 self.config.profiles.insert(name, removed);
-                                self.screen =
-                                    Screen::Error(format!("Saving config failed: {e:#}"));
+                                self.screen = Screen::Error(format!("Saving config failed: {e:#}"));
                             }
                         }
                     } else {
@@ -2976,16 +3030,23 @@ impl App {
                 }
             }
             Screen::BackendChoice => {
-                if let Some(idx) =
-                    click_to_index(area, self.backend_list.offset(), BACKEND_ORDER.len(), row, col, 0)
-                {
+                if let Some(idx) = click_to_index(
+                    area,
+                    self.backend_list.offset(),
+                    BACKEND_ORDER.len(),
+                    row,
+                    col,
+                    0,
+                ) {
                     self.backend_list.select(Some(idx));
                     self.activate_backend();
                 }
             }
             Screen::Snapshots => {
                 let len = self.visible_snapshot_indices().len();
-                if let Some(idx) = click_to_index(area, self.list_state.offset(), len, row, col, hdr) {
+                if let Some(idx) =
+                    click_to_index(area, self.list_state.offset(), len, row, col, hdr)
+                {
                     self.list_state.select(Some(idx));
                     let now = Instant::now();
                     let is_double = self
@@ -3023,9 +3084,14 @@ impl App {
                     .as_ref()
                     .map(|(_, c)| c.len())
                     .unwrap_or(0);
-                if let Some(idx) =
-                    click_to_index(area, self.compare_results_state.offset(), len, row, col, hdr)
-                {
+                if let Some(idx) = click_to_index(
+                    area,
+                    self.compare_results_state.offset(),
+                    len,
+                    row,
+                    col,
+                    hdr,
+                ) {
                     self.compare_results_state.select(Some(idx));
                 }
             }
@@ -3270,9 +3336,18 @@ mod tests {
             row("server", &["auto"], &["/etc"]),
             row("laptop", &[], &["/home"]),
         ];
-        assert_eq!(distinct_values(&rows, FilterKind::Host), vec!["laptop", "server"]);
-        assert_eq!(distinct_values(&rows, FilterKind::Tag), vec!["auto", "weekly"]);
-        assert_eq!(distinct_values(&rows, FilterKind::Path), vec!["/etc", "/home"]);
+        assert_eq!(
+            distinct_values(&rows, FilterKind::Host),
+            vec!["laptop", "server"]
+        );
+        assert_eq!(
+            distinct_values(&rows, FilterKind::Tag),
+            vec!["auto", "weekly"]
+        );
+        assert_eq!(
+            distinct_values(&rows, FilterKind::Path),
+            vec!["/etc", "/home"]
+        );
     }
 
     #[test]
@@ -3310,13 +3385,17 @@ mod tests {
         type Target = App;
 
         fn deref(&self) -> &App {
-            self.app.as_ref().expect("app dropped before the test ended")
+            self.app
+                .as_ref()
+                .expect("app dropped before the test ended")
         }
     }
 
     impl std::ops::DerefMut for TestApp {
         fn deref_mut(&mut self) -> &mut App {
-            self.app.as_mut().expect("app dropped before the test ended")
+            self.app
+                .as_mut()
+                .expect("app dropped before the test ended")
         }
     }
 
@@ -3342,7 +3421,8 @@ mod tests {
             ));
         std::fs::create_dir_all(&tmp).expect("create test config dir");
         let paths = config::paths(Some(tmp.clone())).expect("paths");
-        let lock = config::acquire_lock(&paths, config::DirSetup::UseExisting).expect("lock fresh test config dir");
+        let lock = config::acquire_lock(&paths, config::DirSetup::UseExisting)
+            .expect("lock fresh test config dir");
         let mut app =
             App::boot(paths, lock, 7834, crate::cli::SmbOptions::default(), false).expect("boot");
         app.snapshots = snaps;
@@ -3362,10 +3442,10 @@ mod tests {
     #[test]
     fn compare_related_filter_matches_host_and_paths() {
         let mut app = boot_app_with_snapshots(vec![
-            row("laptop", &[], &["/home"]),  // 0 — picked as first
-            row("laptop", &[], &["/home"]),  // 1 — related
-            row("laptop", &[], &["/etc"]),   // 2 — same host, different paths
-            row("server", &[], &["/home"]),  // 3 — different host
+            row("laptop", &[], &["/home"]), // 0 — picked as first
+            row("laptop", &[], &["/home"]), // 1 — related
+            row("laptop", &[], &["/etc"]),  // 2 — same host, different paths
+            row("server", &[], &["/home"]), // 3 — different host
         ]);
         app.compare_first_row_idx = Some(0);
         app.compare_only_related = true;
@@ -3443,7 +3523,9 @@ mod tests {
     fn paste_lands_where_typing_does() {
         type Case = (&'static str, fn() -> Screen);
         let screens: [Case; 12] = [
-            ("PassphraseInstancePrompt", || Screen::PassphraseInstancePrompt),
+            ("PassphraseInstancePrompt", || {
+                Screen::PassphraseInstancePrompt
+            }),
             ("PassphraseSetup", || Screen::PassphraseSetup),
             ("PassphraseUnlock", || Screen::PassphraseUnlock),
             ("SnapshotTagEdit", || Screen::SnapshotTagEdit),
@@ -3502,7 +3584,10 @@ mod tests {
         app.screen = Screen::CreateProfileName;
         app.new_profile_name = Input::new("héllo".into()).with_cursor(2);
         app.handle_paste("alpha\r\nq");
-        assert!(matches!(app.screen, Screen::CreateProfileName), "a paste must not submit");
+        assert!(
+            matches!(app.screen, Screen::CreateProfileName),
+            "a paste must not submit"
+        );
         assert_eq!(app.new_profile_name.value(), "héalphaqllo");
         press(&mut app, KeyCode::Char('!'));
         assert_eq!(app.new_profile_name.value(), "héalphaq!llo");
@@ -3577,7 +3662,10 @@ mod tests {
 
         assert!(matches!(app.screen, Screen::SmbLoading));
         let pending = app.smb_pending.as_ref().expect("pending share");
-        assert!(!pending.show_share_screen, "the mount is unchanged; stay on the list");
+        assert!(
+            !pending.show_share_screen,
+            "the mount is unchanged; stay on the list"
+        );
     }
 
     #[test]
@@ -3600,7 +3688,10 @@ mod tests {
 
         press(&mut app, KeyCode::Char('s'));
 
-        assert_eq!(app.smb_pending.as_ref().map(|p| p.snapshot_id.as_str()), Some("ccc"));
+        assert_eq!(
+            app.smb_pending.as_ref().map(|p| p.snapshot_id.as_str()),
+            Some("ccc")
+        );
     }
 
     #[test]
@@ -3645,7 +3736,10 @@ mod tests {
         press(&mut app, KeyCode::Char('o'));
         assert!(matches!(app.screen, Screen::SmbShare));
         assert!(app.smb_server.is_none());
-        assert!(app.smb_password.is_none(), "the password must not outlive the server");
+        assert!(
+            app.smb_password.is_none(),
+            "the password must not outlive the server"
+        );
     }
 
     #[test]
@@ -3660,7 +3754,10 @@ mod tests {
         assert!(matches!(app.screen, Screen::Snapshots));
         assert!(app.smb_server.is_some());
         assert!(app.smb_password.is_some());
-        assert!(app.smb_error.is_none(), "the screen's message goes with the screen");
+        assert!(
+            app.smb_error.is_none(),
+            "the screen's message goes with the screen"
+        );
     }
 
     #[test]
@@ -3691,7 +3788,10 @@ mod tests {
         app.load_pending_share();
 
         assert!(matches!(app.screen, Screen::SmbShare));
-        assert!(app.smb_server.is_some(), "a bad repository must not stop the server");
+        assert!(
+            app.smb_server.is_some(),
+            "a bad repository must not stop the server"
+        );
         assert!(app.smb_shared().is_none());
         assert!(app.smb_error.is_some());
         assert_eq!(
@@ -3717,7 +3817,10 @@ mod tests {
             UnlockReturn::Smb,
             "the main loop must route the outcome back to the SMB flow"
         );
-        assert!(app.smb_pending.is_some(), "the retry after unlocking needs its target");
+        assert!(
+            app.smb_pending.is_some(),
+            "the retry after unlocking needs its target"
+        );
     }
 
     #[test]
@@ -3743,7 +3846,12 @@ mod tests {
         for screen in [Screen::SmbStarting, Screen::SmbLoading] {
             let loading = matches!(screen, Screen::SmbLoading);
             app.screen = screen;
-            for code in [KeyCode::Esc, KeyCode::Char('q'), KeyCode::Enter, KeyCode::Char('o')] {
+            for code in [
+                KeyCode::Esc,
+                KeyCode::Char('q'),
+                KeyCode::Enter,
+                KeyCode::Char('o'),
+            ] {
                 press(&mut app, code);
                 assert_eq!(matches!(app.screen, Screen::SmbLoading), loading);
                 assert_eq!(matches!(app.screen, Screen::SmbStarting), !loading);
@@ -3769,7 +3877,11 @@ mod tests {
         app.start_smb_server();
         app.load_pending_share();
 
-        assert!(matches!(app.screen, Screen::SmbShare), "{:?}", app.smb_error);
+        assert!(
+            matches!(app.screen, Screen::SmbShare),
+            "{:?}",
+            app.smb_error
+        );
         let shared = app.smb_shared().expect("shared").clone();
         assert_eq!(shared.id, snap_id);
         assert_eq!(shared.profile, "laptop");
@@ -3780,12 +3892,15 @@ mod tests {
         for (key, blocked) in [('d', "deleting"), ('t', "editing tags"), ('p', "prune")] {
             press(&mut app, KeyCode::Char(key));
             let msg = match &app.screen {
-                Screen::SnapshotDeleteError(m) | Screen::SnapshotTagError(m) | Screen::PruneError(m) => {
-                    m.clone()
-                }
+                Screen::SnapshotDeleteError(m)
+                | Screen::SnapshotTagError(m)
+                | Screen::PruneError(m) => m.clone(),
                 _ => panic!("`{key}` must be refused while the snapshot is shared"),
             };
-            assert!(msg.contains(blocked) && msg.contains(&shared.short_id), "{msg}");
+            assert!(
+                msg.contains(blocked) && msg.contains(&shared.short_id),
+                "{msg}"
+            );
             assert!(
                 !crate::lock::is_lock_error(&msg),
                 "`u` cannot remove this process's own live lock, so it must not be offered: {msg}"
@@ -3804,10 +3919,15 @@ mod tests {
 
         press(&mut app, KeyCode::Char('s'));
         assert!(matches!(app.screen, Screen::Snapshots));
-        assert!(app.smb_server.is_some(), "taking the snapshot out leaves the server on");
+        assert!(
+            app.smb_server.is_some(),
+            "taking the snapshot out leaves the server on"
+        );
         assert!(app.smb_shared().is_none());
         assert!(
-            app.notice.as_deref().is_some_and(|n| n.contains("out of the SMB share")),
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("out of the SMB share")),
             "{:?}",
             app.notice
         );
@@ -3900,7 +4020,10 @@ mod tests {
             "the main loop must retry the tag edit after unlocking"
         );
         assert_eq!(app.tag_edit_target.as_deref(), Some("aaa"));
-        assert_eq!(app.tag_edit_pending.as_deref(), Some(&["new".to_string()][..]));
+        assert_eq!(
+            app.tag_edit_pending.as_deref(),
+            Some(&["new".to_string()][..])
+        );
     }
 
     #[test]
@@ -3912,7 +4035,10 @@ mod tests {
 
         press(&mut app, KeyCode::Char('u'));
 
-        assert!(matches!(app.screen, Screen::Snapshots), "u must not unlock here");
+        assert!(
+            matches!(app.screen, Screen::Snapshots),
+            "u must not unlock here"
+        );
         assert!(app.tag_edit_target.is_none());
         assert!(app.tag_edit_pending.is_none());
     }
@@ -3950,7 +4076,9 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height))
                 .expect("test terminal");
-        terminal.draw(|frame| crate::ui::render(frame, app)).expect("draw");
+        terminal
+            .draw(|frame| crate::ui::render(frame, app))
+            .expect("draw");
         let buffer = terminal.backend().buffer();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
@@ -4002,7 +4130,10 @@ mod tests {
         app.merge_rx = Some(rx);
         app.merge_retries = Some(retries);
         drop(app);
-        assert!(wound_down.load(std::sync::atomic::Ordering::SeqCst), "not waited for");
+        assert!(
+            wound_down.load(std::sync::atomic::Ordering::SeqCst),
+            "not waited for"
+        );
         worker.join().unwrap();
     }
 
@@ -4017,13 +4148,24 @@ mod tests {
             r.time = time.into();
             r
         };
-        let many: Vec<String> =
-            (0..40).map(|i| format!("/srv/projects/department-{i:02}/shared-documents")).collect();
+        let many: Vec<String> = (0..40)
+            .map(|i| format!("/srv/projects/department-{i:02}/shared-documents"))
+            .collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         let host = "fileserver-01.example.internal";
         for (case, older_host, older_paths, host_line) in [
-            ("ordinary", host, vec!["/srv/data"], "host   fileserver-01.example.internal"),
-            ("forty long paths", host, many, "host   fileserver-01.example.internal"),
+            (
+                "ordinary",
+                host,
+                vec!["/srv/data"],
+                "host   fileserver-01.example.internal",
+            ),
+            (
+                "forty long paths",
+                host,
+                many,
+                "host   fileserver-01.example.internal",
+            ),
             (
                 "two hosts",
                 "nas",
@@ -4039,7 +4181,13 @@ mod tests {
                     &["added", "weekly"],
                     &["/srv/data/extra"],
                 ),
-                snapshot("1234", older_host, "2026-11-19 22:05:10", &["base", "nightly"], &older_paths),
+                snapshot(
+                    "1234",
+                    older_host,
+                    "2026-11-19 22:05:10",
+                    &["base", "nightly"],
+                    &older_paths,
+                ),
             ]);
             app.screen = Screen::Snapshots;
             app.list_state.select(Some(1));
@@ -4061,7 +4209,10 @@ mod tests {
                 "Both snapshots are kept; delete them (d) once the merged one replaces them.",
                 "Only directory listings are written, under restic's non-exclusive lock.",
             ] {
-                assert!(text.contains(consequence), "{case}: `{consequence}` missing:\n{lines:#?}");
+                assert!(
+                    text.contains(consequence),
+                    "{case}: `{consequence}` missing:\n{lines:#?}"
+                );
             }
             for shown in [
                 "abcdabcd",
@@ -4071,7 +4222,10 @@ mod tests {
                 "tags   added, base, nightly, weekly",
                 "y merge",
             ] {
-                assert!(text.contains(shown), "{case}: `{shown}` missing:\n{lines:#?}");
+                assert!(
+                    text.contains(shown),
+                    "{case}: `{shown}` missing:\n{lines:#?}"
+                );
             }
             // `/srv/data/extra` is left out under `/srv/data`, which the
             // merge only does if the tree is laid out that way.
@@ -4174,7 +4328,10 @@ mod tests {
 
         press(&mut app, KeyCode::Char('u'));
 
-        assert!(matches!(app.screen, Screen::Snapshots), "u must not unlock here");
+        assert!(
+            matches!(app.screen, Screen::Snapshots),
+            "u must not unlock here"
+        );
         assert!(app.merge_first_id.is_none());
         assert!(app.merge_second_id.is_none());
     }
@@ -4198,12 +4355,19 @@ mod tests {
         press(&mut app, KeyCode::Char('s'));
         app.start_smb_server();
         app.load_pending_share();
-        assert!(matches!(app.screen, Screen::SmbShare), "{:?}", app.smb_error);
+        assert!(
+            matches!(app.screen, Screen::SmbShare),
+            "{:?}",
+            app.smb_error
+        );
         assert!(app.smb_shared_here().is_some());
         press(&mut app, KeyCode::Esc);
 
         press(&mut app, KeyCode::Char('M'));
-        assert!(matches!(app.screen, Screen::SnapshotMergeSecond), "M must not be refused");
+        assert!(
+            matches!(app.screen, Screen::SnapshotMergeSecond),
+            "M must not be refused"
+        );
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Char('y'));
         assert!(matches!(app.screen, Screen::SnapshotMerging));
@@ -4216,7 +4380,10 @@ mod tests {
         crate::repo::merge_snapshots(fixture.profile(), &ids, &Default::default())
             .expect("the merge must run alongside the share's lock");
         assert_eq!(
-            crate::repo::load_snapshots(fixture.profile()).expect("list snapshots").rows.len(),
+            crate::repo::load_snapshots(fixture.profile())
+                .expect("list snapshots")
+                .rows
+                .len(),
             3
         );
         assert!(app.smb_shared_here().is_some(), "the share is untouched");
@@ -4238,7 +4405,10 @@ mod tests {
 
         press(&mut app, KeyCode::Char('?'));
         assert!(app.help_overlay);
-        assert!(matches!(app.screen, Screen::Snapshots), "? must not navigate");
+        assert!(
+            matches!(app.screen, Screen::Snapshots),
+            "? must not navigate"
+        );
 
         // `d` would normally open the delete flow. Dismissing the help must not
         // also act on the screen behind it.
@@ -4259,7 +4429,10 @@ mod tests {
 
         press(&mut app, KeyCode::Char('i'));
         assert!(app.snapshot_info_overlay);
-        assert!(matches!(app.screen, Screen::Snapshots), "i must not navigate");
+        assert!(
+            matches!(app.screen, Screen::Snapshots),
+            "i must not navigate"
+        );
 
         // `d` would normally open the delete flow. Dismissing the overlay must
         // not also act on the screen behind it.
@@ -4365,7 +4538,12 @@ mod tests {
     fn click_to_index_maps_interior_rows_through_offset() {
         // A bordered 20×10 list at terminal (5, 2): borders consume row 2,
         // row 11, col 5 and col 24. Interior rows are 3..=10.
-        let area = Rect { x: 5, y: 2, width: 20, height: 10 };
+        let area = Rect {
+            x: 5,
+            y: 2,
+            width: 20,
+            height: 10,
+        };
         // Clicking the first interior row (row=3) with offset=0 → idx 0.
         assert_eq!(click_to_index(area, 0, 100, 3, 10, 0), Some(0));
         // Last interior row (row=10) with offset=0 → idx 7.
@@ -4376,7 +4554,12 @@ mod tests {
 
     #[test]
     fn click_to_index_rejects_borders_and_outside() {
-        let area = Rect { x: 5, y: 2, width: 20, height: 10 };
+        let area = Rect {
+            x: 5,
+            y: 2,
+            width: 20,
+            height: 10,
+        };
         // Top border row.
         assert_eq!(click_to_index(area, 0, 100, 2, 10, 0), None);
         // Bottom border row.
@@ -4392,7 +4575,12 @@ mod tests {
 
     #[test]
     fn click_to_index_clamps_to_list_length() {
-        let area = Rect { x: 0, y: 0, width: 10, height: 10 };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
         // Interior rows 1..=8, but only 3 items in the list.
         assert_eq!(click_to_index(area, 0, 3, 1, 5, 0), Some(0));
         assert_eq!(click_to_index(area, 0, 3, 3, 5, 0), Some(2));
@@ -4404,7 +4592,12 @@ mod tests {
 
     #[test]
     fn click_to_index_skips_header_rows() {
-        let area = Rect { x: 5, y: 2, width: 20, height: 10 };
+        let area = Rect {
+            x: 5,
+            y: 2,
+            width: 20,
+            height: 10,
+        };
         // With 1 header row, first data row is row=4 (border + header).
         assert_eq!(click_to_index(area, 0, 100, 3, 10, 1), None);
         assert_eq!(click_to_index(area, 0, 100, 4, 10, 1), Some(0));
@@ -4412,7 +4605,9 @@ mod tests {
     }
 
     fn list_state_at(offset: usize, selected: usize) -> ListState {
-        ListState::default().with_offset(offset).with_selected(Some(selected))
+        ListState::default()
+            .with_offset(offset)
+            .with_selected(Some(selected))
     }
 
     #[test]

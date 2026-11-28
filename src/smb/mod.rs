@@ -18,15 +18,15 @@ use anyhow::{Result, anyhow};
 
 use crate::config::Profile;
 use backing::SnapshotBacking;
+/// For the `dev smb-tun` harness, the only user outside this module's tests.
+#[cfg(all(windows, feature = "dev-harness", feature = "smb-tun"))]
+pub(crate) use backing::test_support::MemBacking;
 use root::RootBacking;
 pub(crate) use root::SnapshotSummary;
 use smbanything_core::smb;
 pub(crate) use smbanything_core::smb::{Bind, Credentials, random_password};
 #[cfg(all(windows, feature = "smb-tun"))]
 pub(crate) use smbanything_core::smb::{STANDARD_SMB_PORT, TunConfig};
-/// For the `dev smb-tun` harness, the only user outside this module's tests.
-#[cfg(all(windows, feature = "dev-harness", feature = "smb-tun"))]
-pub(crate) use backing::test_support::MemBacking;
 
 /// The share name clients connect to: `\\127.0.0.1\snap`.
 pub(crate) const DEFAULT_SHARE_NAME: &str = "snap";
@@ -55,7 +55,11 @@ impl MountCommands {
         if cfg!(target_os = "macos") {
             &self.macos
         } else if cfg!(windows) {
-            if self.standard_port { &self.unc } else { &self.windows }
+            if self.standard_port {
+                &self.unc
+            } else {
+                &self.windows
+            }
         } else {
             &self.linux
         }
@@ -246,7 +250,11 @@ impl ShareServer {
         let (cifs_port, url_port, tcpport) = if self.on_standard_port() {
             (String::new(), String::new(), String::new())
         } else {
-            (format!("port={port},"), format!(":{port}"), format!(" /TCPPORT:{port}"))
+            (
+                format!("port={port},"),
+                format!(":{port}"),
+                format!(" /TCPPORT:{port}"),
+            )
         };
         MountCommands {
             linux: format!(
@@ -416,7 +424,6 @@ mod tests {
         );
     }
 
-
     /// The share as one real client sees it, mounted once: the root lists the
     /// README beside the shared snapshot's short-id folder, the tree lives
     /// inside that folder, and on the same session — no reconnect — a replaced
@@ -484,7 +491,10 @@ mod tests {
             std::thread::spawn(move || {
                 let mut buf = [0u8; 4096];
                 while let Ok(n @ 1..) = pipe.read(&mut buf) {
-                    output.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n]));
+                    output
+                        .lock()
+                        .unwrap()
+                        .push_str(&String::from_utf8_lossy(&buf[..n]));
                 }
             })
         };
@@ -517,7 +527,8 @@ mod tests {
             }
         };
 
-        let first = run("ls\ncd 1a2b3c4d\\docs\nls\ncd \\\nget 1a2b3c4d\\docs\\readme.txt /dev/stdout");
+        let first =
+            run("ls\ncd 1a2b3c4d\\docs\nls\ncd \\\nget 1a2b3c4d\\docs\\readme.txt /dev/stdout");
         handle.load(Arc::new(snapshot("9f8e7d6c", b"second hello\n")));
         let replaced = run("ls\nls 1a2b3c4d\\*\nget 9f8e7d6c\\docs\\readme.txt /dev/stdout");
         handle.load(Arc::new(RootBacking::empty()));
@@ -528,15 +539,43 @@ mod tests {
         readers.into_iter().for_each(|r| r.join().expect("reader"));
         handle.stop();
 
-        assert!(status.success(), "smbclient failed:\n{}", output.lock().unwrap());
-        assert!(first.contains("README.txt"), "root must list the README:\n{first}");
-        assert!(first.contains("1a2b3c4d"), "root must list the snapshot dir:\n{first}");
-        assert!(first.contains("first hello"), "tree must be readable:\n{first}");
-        assert!(replaced.contains("9f8e7d6c"), "the new snapshot dir must appear:\n{replaced}");
-        assert!(replaced.contains("NT_STATUS_OBJECT"), "the old dir must be gone:\n{replaced}");
-        assert!(replaced.contains("second hello"), "the new tree must be readable:\n{replaced}");
-        assert!(empty.contains("No snapshot is shared"), "the README says so:\n{empty}");
-        assert!(!empty.contains("9f8e7d6c"), "the snapshot dir must go:\n{empty}");
+        assert!(
+            status.success(),
+            "smbclient failed:\n{}",
+            output.lock().unwrap()
+        );
+        assert!(
+            first.contains("README.txt"),
+            "root must list the README:\n{first}"
+        );
+        assert!(
+            first.contains("1a2b3c4d"),
+            "root must list the snapshot dir:\n{first}"
+        );
+        assert!(
+            first.contains("first hello"),
+            "tree must be readable:\n{first}"
+        );
+        assert!(
+            replaced.contains("9f8e7d6c"),
+            "the new snapshot dir must appear:\n{replaced}"
+        );
+        assert!(
+            replaced.contains("NT_STATUS_OBJECT"),
+            "the old dir must be gone:\n{replaced}"
+        );
+        assert!(
+            replaced.contains("second hello"),
+            "the new tree must be readable:\n{replaced}"
+        );
+        assert!(
+            empty.contains("No snapshot is shared"),
+            "the README says so:\n{empty}"
+        );
+        assert!(
+            !empty.contains("9f8e7d6c"),
+            "the snapshot dir must go:\n{empty}"
+        );
     }
 
     /// A shared snapshot holds restic's non-exclusive lock on its repository,
@@ -553,8 +592,7 @@ mod tests {
         let fixture = crate::testrepo::TestRepo::init("share-lock");
         let snap_id = fixture.backup(&[("readme.txt", b"shared\n")], &[]);
         let profile = fixture.profile().clone();
-        let (lock_backend, crypto) =
-            crate::repo::lock_context(&profile).expect("lock context");
+        let (lock_backend, crypto) = crate::repo::lock_context(&profile).expect("lock context");
         let locks = || lock_backend.list().expect("list locks").len();
         assert_eq!(locks(), 0, "fixture repo must start unlocked");
 
@@ -570,8 +608,8 @@ mod tests {
         assert_eq!(shared.id, snap_id);
         assert_eq!(shared.short_id, &snap_id[..8]);
         assert_eq!(shared.profile, "fixture");
-        let err = crate::lock::check_blocking_locks(lock_backend.as_ref(), &crypto, true)
-            .unwrap_err();
+        let err =
+            crate::lock::check_blocking_locks(lock_backend.as_ref(), &crypto, true).unwrap_err();
         assert!(
             crate::lock::is_lock_error(&format!("{err:#}")),
             "a shared snapshot must block exclusive operations: {err:#}"
@@ -601,11 +639,9 @@ mod tests {
         // server goes on serving its README.
         let mut server =
             ShareServer::start(0, Bind::Loopback, test_credentials()).expect("server starts");
-        let held = crate::lock::RepoLock::acquire_exclusive(
-            std::sync::Arc::clone(&lock_backend),
-            crypto,
-        )
-        .expect("exclusive lock");
+        let held =
+            crate::lock::RepoLock::acquire_exclusive(std::sync::Arc::clone(&lock_backend), crypto)
+                .expect("exclusive lock");
         let err = server
             .share_snapshot("fixture", &profile, &snap_id)
             .unwrap_err();
