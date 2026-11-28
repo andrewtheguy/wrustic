@@ -64,7 +64,11 @@ const MIN_PATCH: u32 = 0;
 /// would ride along onto PATH. In a subdirectory it stays private to
 /// wrustic.
 fn bundled_restic_path() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "restic.exe" } else { "restic" };
+    let name = if cfg!(windows) {
+        "restic.exe"
+    } else {
+        "restic"
+    };
     let exe = std::env::current_exe().ok()?;
     // The .deb/.rpm/.pkg installs launch wrustic through a symlink in
     // /usr/bin or /usr/local/bin; macOS's current_exe() can return that
@@ -166,18 +170,28 @@ pub(crate) struct ResticInfo;
 pub(crate) enum ResticError {
     /// Nothing at the one path a restic may be run from — see
     /// [`restic_program`].
-    BundleMissing { expected: Option<PathBuf> },
+    BundleMissing {
+        expected: Option<PathBuf>,
+    },
     /// The bundled restic is there but could not be spawned.
-    NotRunnable { program: PathBuf },
-    TooOld { found: String },
-    Unparseable { output: String },
+    NotRunnable {
+        program: PathBuf,
+    },
+    TooOld {
+        found: String,
+    },
+    Unparseable {
+        output: String,
+    },
 }
 
 impl ResticError {
     pub(crate) fn user_message(&self) -> String {
         let min = format!("{MIN_MAJOR}.{MIN_MINOR}.{MIN_PATCH}");
         match self {
-            ResticError::BundleMissing { expected: Some(path) } => format!(
+            ResticError::BundleMissing {
+                expected: Some(path),
+            } => format!(
                 "No restic at {}. wrustic runs the restic bundled at that \
                  path and no other — a restic on PATH is never used — so \
                  reinstall wrustic from a release package to restore it (or, \
@@ -228,12 +242,18 @@ pub(crate) fn detect() -> Result<ResticInfo, ResticError> {
     // A restic old enough not to understand `--json` here lands in
     // `Unparseable`, which is an acceptable message for something that far
     // below the supported floor.
-    let parsed: VersionDocument = serde_json::from_str(stdout.trim())
-        .map_err(|_| ResticError::Unparseable { output: stdout.clone() })?;
-    let (major, minor, patch) = parse_version(&parsed.version)
-        .ok_or_else(|| ResticError::Unparseable { output: stdout.clone() })?;
+    let parsed: VersionDocument =
+        serde_json::from_str(stdout.trim()).map_err(|_| ResticError::Unparseable {
+            output: stdout.clone(),
+        })?;
+    let (major, minor, patch) =
+        parse_version(&parsed.version).ok_or_else(|| ResticError::Unparseable {
+            output: stdout.clone(),
+        })?;
     if !meets_minimum((major, minor, patch)) {
-        return Err(ResticError::TooOld { found: parsed.version });
+        return Err(ResticError::TooOld {
+            found: parsed.version,
+        });
     }
     Ok(ResticInfo)
 }
@@ -248,7 +268,10 @@ fn parse_version(v: &str) -> Option<(u32, u32, u32)> {
     let minor: u32 = it.next()?.parse().ok()?;
     // Patch may carry a suffix like "1-dev"; take the leading digits.
     let patch_raw = it.next()?;
-    let patch_digits: String = patch_raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let patch_digits: String = patch_raw
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     let patch: u32 = patch_digits.parse().ok()?;
     Some((major, minor, patch))
 }
@@ -401,7 +424,9 @@ impl ChildTracker {
         #[cfg(windows)]
         unsafe {
             use windows_sys::Win32::Foundation::CloseHandle;
-            use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+            use windows_sys::Win32::System::Threading::{
+                OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+            };
             let handle = OpenProcess(PROCESS_TERMINATE, 0, *pid);
             if !handle.is_null() {
                 TerminateProcess(handle, 1);
@@ -567,7 +592,11 @@ fn run_streaming(
             return Err(anyhow!(
                 "restic exited with status {}: {}",
                 status,
-                if stderr.is_empty() { "(no stderr)" } else { &stderr }
+                if stderr.is_empty() {
+                    "(no stderr)"
+                } else {
+                    &stderr
+                }
             ));
         }
         Ok(collected)
@@ -673,7 +702,11 @@ pub(crate) fn run(profile: &Profile, args: &[&str]) -> Result<Vec<u8>> {
         return Err(anyhow!(
             "restic exited with status {}: {}",
             output.status,
-            if stderr.is_empty() { "(no stderr)" } else { &stderr }
+            if stderr.is_empty() {
+                "(no stderr)"
+            } else {
+                &stderr
+            }
         ));
     }
     Ok(output.stdout)
@@ -750,9 +783,18 @@ mod tests {
 
     #[test]
     fn user_message_quotes_the_minimum() {
-        let msg = ResticError::TooOld { found: "0.18.1".into() }.user_message();
-        assert!(msg.contains("0.19.0"), "message should name the floor: {msg}");
-        assert!(msg.contains("0.18.1"), "message should name what was found: {msg}");
+        let msg = ResticError::TooOld {
+            found: "0.18.1".into(),
+        }
+        .user_message();
+        assert!(
+            msg.contains("0.19.0"),
+            "message should name the floor: {msg}"
+        );
+        assert!(
+            msg.contains("0.18.1"),
+            "message should name what was found: {msg}"
+        );
     }
 
     #[test]
@@ -769,9 +811,15 @@ mod tests {
     #[test]
     fn missing_bundle_message_names_the_expected_path() {
         let expected = PathBuf::from("/opt/wrustic/restic/restic");
-        let msg = ResticError::BundleMissing { expected: Some(expected) }.user_message();
+        let msg = ResticError::BundleMissing {
+            expected: Some(expected),
+        }
+        .user_message();
         assert!(msg.contains("/opt/wrustic/restic/restic"), "{msg}");
-        assert!(msg.contains("Reinstall") || msg.contains("reinstall"), "{msg}");
+        assert!(
+            msg.contains("Reinstall") || msg.contains("reinstall"),
+            "{msg}"
+        );
     }
 
     // The rule this whole arrangement exists for: the bundled path or an
@@ -799,19 +847,40 @@ mod tests {
     fn lock_requirement_matches_restics_per_command_table() {
         use LockRequirement::*;
         // Global flags before the subcommand don't confuse the mapping.
-        assert_eq!(lock_requirement(&["--no-cache", "prune", "--json"]), Exclusive);
-        for cmd in ["forget", "prune", "tag", "key", "check", "repair", "migrate", "recover", "rewrite"] {
+        assert_eq!(
+            lock_requirement(&["--no-cache", "prune", "--json"]),
+            Exclusive
+        );
+        for cmd in [
+            "forget", "prune", "tag", "key", "check", "repair", "migrate", "recover", "rewrite",
+        ] {
             assert_eq!(lock_requirement(&[cmd, "--json"]), Exclusive, "{cmd}");
         }
         for cmd in ["unlock", "init", "self-update", "version"] {
             assert_eq!(lock_requirement(&[cmd, "--json"]), None, "{cmd}");
         }
-        for cmd in ["backup", "copy", "restore", "ls", "snapshots", "stats", "find", "diff", "dump"] {
+        for cmd in [
+            "backup",
+            "copy",
+            "restore",
+            "ls",
+            "snapshots",
+            "stats",
+            "find",
+            "diff",
+            "dump",
+        ] {
             assert_eq!(lock_requirement(&[cmd, "--json"]), NonExclusive, "{cmd}");
         }
         // A flag's value must not be mistaken for the subcommand.
-        assert_eq!(lock_requirement(&["--cache-dir", "foo", "prune"]), Exclusive);
-        assert_eq!(lock_requirement(&["--cache-dir", "foo", "snapshots"]), NonExclusive);
+        assert_eq!(
+            lock_requirement(&["--cache-dir", "foo", "prune"]),
+            Exclusive
+        );
+        assert_eq!(
+            lock_requirement(&["--cache-dir", "foo", "snapshots"]),
+            NonExclusive
+        );
         // Unknown subcommand → the weaker non-exclusive assumption (restic's
         // own check stays authoritative).
         assert_eq!(lock_requirement(&["frobnicate"]), NonExclusive);
@@ -852,9 +921,8 @@ mod tests {
         let tracker = ChildTracker::default();
         tracker.interrupt();
         let progress = std::sync::Mutex::new(String::new());
-        let err =
-            run_unsticking_locks_streaming(&test_profile(), &["prune"], &tracker, &progress)
-                .expect_err("a latched cancel must refuse to spawn restic");
+        let err = run_unsticking_locks_streaming(&test_profile(), &["prune"], &tracker, &progress)
+            .expect_err("a latched cancel must refuse to spawn restic");
         assert!(format!("{err:#}").contains("cancelled"), "{err:#}");
         assert!(
             progress.into_inner().expect("progress mutex").is_empty(),
@@ -870,10 +938,7 @@ mod tests {
     #[test]
     fn a_cancel_during_unsticking_spawns_no_unlock() {
         let fixture = crate::testrepo::TestRepo::init("unstick-cancel");
-        crate::lock::write_stale_lock_for_tests(
-            fixture.lock_backend().as_ref(),
-            &fixture.crypto(),
-        );
+        crate::lock::write_stale_lock_for_tests(fixture.lock_backend().as_ref(), &fixture.crypto());
         assert_eq!(fixture.lock_count(), 1, "the stale lock must be planted");
 
         let tracker = ChildTracker::default();
@@ -1113,11 +1178,8 @@ mod tests {
         // the lock because we're alive and ignoring SIGHUP while holding it.
         {
             let _acquire = crate::lock::test_acquire_guard();
-            let live = crate::lock::RepoLock::acquire_shared(
-                lock_backend.clone(),
-                crypto.clone(),
-            )
-            .expect("shared lock");
+            let live = crate::lock::RepoLock::acquire_shared(lock_backend.clone(), crypto.clone())
+                .expect("shared lock");
             let err = run_unsticking_locks(&profile, &["prune", "--json"])
                 .expect_err("prune must stay blocked by a live lock");
             assert!(
@@ -1140,7 +1202,10 @@ mod tests {
         let out = run_unsticking_locks_streaming(&profile, &["prune"], &tracker, &progress)
             .expect("prune");
         let streamed = progress.into_inner().expect("progress mutex");
-        assert!(!streamed.is_empty(), "prune should have streamed progress lines");
+        assert!(
+            !streamed.is_empty(),
+            "prune should have streamed progress lines"
+        );
         assert_eq!(
             String::from_utf8_lossy(&out),
             streamed,

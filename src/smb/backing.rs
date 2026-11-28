@@ -50,7 +50,13 @@ fn wire_safe(name: String) -> String {
     }
     let safe: String = name
         .chars()
-        .map(|c| if matches!(c, '\\' | '/' | '\0') { '\u{fffd}' } else { c })
+        .map(|c| {
+            if matches!(c, '\\' | '/' | '\0') {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
         .collect();
     smb_log!("listing {name:?} as {safe:?}: SMB filenames cannot hold a separator");
     safe
@@ -195,10 +201,7 @@ impl SnapshotBacking {
     }
 }
 
-fn nodes_in(
-    repo: &Repository<IndexedFullStatus>,
-    tree: &TreeId,
-) -> Result<Vec<Node>, String> {
+fn nodes_in(repo: &Repository<IndexedFullStatus>, tree: &TreeId) -> Result<Vec<Node>, String> {
     repo.get_tree(tree)
         .map(|t| t.nodes)
         .map_err(|e| e.to_string())
@@ -292,10 +295,7 @@ impl FileReader for SnapshotFile {
 // Also built for the tun harness, which serves this tree rather than standing
 // up a repository so a mount can be timed against a known shape. That harness
 // is the only non-test user, hence the same narrow gate it carries.
-#[cfg(any(
-    test,
-    all(windows, feature = "dev-harness", feature = "smb-tun")
-))]
+#[cfg(any(test, all(windows, feature = "dev-harness", feature = "smb-tun")))]
 pub(crate) mod test_support {
     //! An in-memory backing, so the wire encoders can be tested against a known
     //! tree without standing up a repository.
@@ -385,9 +385,7 @@ pub(crate) mod test_support {
                 .entries
                 .iter()
                 .filter(|(k, _)| {
-                    !k.is_empty()
-                        && k.starts_with(&scope)
-                        && !k[scope.len()..].contains('\\')
+                    !k.is_empty() && k.starts_with(&scope) && !k[scope.len()..].contains('\\')
                 })
                 .map(|(_, (info, _))| info.clone())
                 .collect())
@@ -470,7 +468,10 @@ mod tests {
             "the quoted form must never reach a client"
         );
         // A name with nothing to decode is untouched.
-        assert_eq!(node_info(&stored_node("plain.pdf"), UNIX_EPOCH).name, "plain.pdf");
+        assert_eq!(
+            node_info(&stored_node("plain.pdf"), UNIX_EPOCH).name,
+            "plain.pdf"
+        );
     }
 
     #[test]
@@ -485,10 +486,16 @@ mod tests {
     #[test]
     fn wire_safe_only_touches_separators() {
         assert_eq!(wire_safe("ordinary name.txt".into()), "ordinary name.txt");
-        assert_eq!(wire_safe("\u{5f71}\u{97f3}.pdf".into()), "\u{5f71}\u{97f3}.pdf");
+        assert_eq!(
+            wire_safe("\u{5f71}\u{97f3}.pdf".into()),
+            "\u{5f71}\u{97f3}.pdf"
+        );
         // Characters Windows dislikes in a path are still fine in a listing.
         assert_eq!(wire_safe("a:b*c?.txt".into()), "a:b*c?.txt");
-        assert_eq!(wire_safe("a\\b/c\0d".into()), "a\u{fffd}b\u{fffd}c\u{fffd}d");
+        assert_eq!(
+            wire_safe("a\\b/c\0d".into()),
+            "a\u{fffd}b\u{fffd}c\u{fffd}d"
+        );
     }
 
     #[test]
@@ -501,7 +508,12 @@ mod tests {
             .with_file("dir\\sub\\deep.txt", b"d")
             .with_file("top.txt", b"t");
 
-        let mut root: Vec<_> = b.list(&p("")).unwrap().into_iter().map(|n| n.name).collect();
+        let mut root: Vec<_> = b
+            .list(&p(""))
+            .unwrap()
+            .into_iter()
+            .map(|n| n.name)
+            .collect();
         root.sort();
         assert_eq!(root, vec!["dir", "top.txt"]);
 

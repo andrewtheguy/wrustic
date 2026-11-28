@@ -29,8 +29,8 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::config::Profile;
-use smbanything_core::local_server;
 use crate::repo::{open_indexed_full, stream_file_content};
+use smbanything_core::local_server;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -304,7 +304,10 @@ async fn handle(
     ctx: Arc<Ctx>,
 ) -> Result<Response<RespBody>, Infallible> {
     if req.method() != Method::GET {
-        return Ok(err_resp(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"));
+        return Ok(err_resp(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+        ));
     }
 
     // Short-URL redirect: /s/<short_id> -> 302 to the current long URL.
@@ -349,7 +352,10 @@ async fn handle(
         }
     }
     let (Some(snap), Some(tree), Some(exp_s), Some(sig)) = (snap, tree, exp_s, sig) else {
-        return Ok(err_resp(StatusCode::BAD_REQUEST, "missing query parameters"));
+        return Ok(err_resp(
+            StatusCode::BAD_REQUEST,
+            "missing query parameters",
+        ));
     };
 
     // Cross-check the URL's snap/tree against the server's bound values
@@ -739,7 +745,13 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        let other_sig = compute_sig(&key, &snap_id, &tree_hex_str(source_tree), "blob.bin", exp_for_other);
+        let other_sig = compute_sig(
+            &key,
+            &snap_id,
+            &tree_hex_str(source_tree),
+            "blob.bin",
+            exp_for_other,
+        );
         let other_qs: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("snap", &snap_id)
             .append_pair("tree", &tree_hex_str(source_tree))
@@ -747,7 +759,11 @@ mod tests {
             .append_pair("sig", &other_sig)
             .finish();
         let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(sock, "GET /dl?{other_qs} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        write!(
+            sock,
+            "GET /dl?{other_qs} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"
+        )
+        .unwrap();
         let mut resp = Vec::new();
         sock.read_to_end(&mut resp).unwrap();
         let resp_str = String::from_utf8_lossy(&resp);
@@ -765,8 +781,13 @@ mod tests {
             .unwrap()
             .as_secs()
             .saturating_sub(60);
-        let past_sig =
-            compute_sig(&key, &snap_id, &tree_hex_str(source_tree), "greeting.txt", past_exp);
+        let past_sig = compute_sig(
+            &key,
+            &snap_id,
+            &tree_hex_str(source_tree),
+            "greeting.txt",
+            past_exp,
+        );
         let past_qs: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("snap", &snap_id)
             .append_pair("tree", &tree_hex_str(source_tree))
@@ -774,7 +795,11 @@ mod tests {
             .append_pair("sig", &past_sig)
             .finish();
         let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(sock, "GET /dl?{past_qs} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        write!(
+            sock,
+            "GET /dl?{past_qs} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"
+        )
+        .unwrap();
         let mut resp = Vec::new();
         sock.read_to_end(&mut resp).unwrap();
         let resp_str = String::from_utf8_lossy(&resp);
@@ -813,7 +838,10 @@ mod tests {
             loc.trim().starts_with("/dl?"),
             "Location should be path-relative, got: {loc}"
         );
-        assert!(handle.url.ends_with(loc.trim()), "long URL should end with the redirect path");
+        assert!(
+            handle.url.ends_with(loc.trim()),
+            "long URL should end with the redirect path"
+        );
 
         // Unknown short id: 404.
         let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();

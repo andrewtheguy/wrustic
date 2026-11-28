@@ -137,19 +137,16 @@ fn resolve_paths(
     override_dir: Option<PathBuf>,
     env_dir: Option<std::ffi::OsString>,
 ) -> Result<Paths> {
-    let (base, explicit) = match override_dir.or_else(|| {
-        env_dir
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    }) {
-        Some(p) => (p, true),
-        None => (
-            dirs::config_dir()
-                .ok_or_else(|| anyhow!("could not determine config directory"))?
-                .join(CONFIG_DIR_NAME),
-            false,
-        ),
-    };
+    let (base, explicit) =
+        match override_dir.or_else(|| env_dir.filter(|v| !v.is_empty()).map(PathBuf::from)) {
+            Some(p) => (p, true),
+            None => (
+                dirs::config_dir()
+                    .ok_or_else(|| anyhow!("could not determine config directory"))?
+                    .join(CONFIG_DIR_NAME),
+                false,
+            ),
+        };
     Ok(Paths {
         config: base.join(CONFIG_FILE),
         lock: base.join(LOCK_FILE),
@@ -188,8 +185,10 @@ pub fn confirm_create(
         "Config directory {} does not exist. Create it? [y/N] ",
         paths.dir.display()
     ))?;
-    Ok(matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
-        .then_some(DirSetup::Create))
+    Ok(
+        matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+            .then_some(DirSetup::Create),
+    )
 }
 
 /// Restrict a file to its owner where the platform can express that. On Unix
@@ -351,14 +350,16 @@ pub fn save(config: &Config, paths: &Paths, cipher: &Cipher) -> Result<()> {
     let text = toml::to_string_pretty(&on_disk).context("serializing config to TOML")?;
 
     if let Some(parent) = paths.config.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
 
     let tmp = paths.config.with_extension("toml.tmp");
     {
         let mut file = owner_only(
-            fs::OpenOptions::new().write(true).create(true).truncate(true),
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true),
         )
         .open(&tmp)
         .with_context(|| format!("creating {}", tmp.display()))?;
@@ -518,25 +519,44 @@ mod tests {
         for (name, profile) in table {
             let profile = profile.as_table().unwrap();
             let password = profile["password"].as_str().unwrap();
-            assert!(crate::crypto::is_passphrase_encrypted(password), "password should be encrypted: {password}");
-            assert!(!password.contains('\n'), "encrypted value must be single-line");
-            assert!(!profile.contains_key("name"), "`name` should not be inside profile `{name}`");
+            assert!(
+                crate::crypto::is_passphrase_encrypted(password),
+                "password should be encrypted: {password}"
+            );
+            assert!(
+                !password.contains('\n'),
+                "encrypted value must be single-line"
+            );
+            assert!(
+                !profile.contains_key("name"),
+                "`name` should not be inside profile `{name}`"
+            );
             if profile["backend"].as_str().unwrap() == "local" {
-                assert!(!crate::crypto::is_passphrase_encrypted(profile["local_path"].as_str().unwrap()));
+                assert!(!crate::crypto::is_passphrase_encrypted(
+                    profile["local_path"].as_str().unwrap()
+                ));
             }
         }
 
         let loaded = load(&paths, &cipher)?;
         assert_eq!(loaded.profiles.len(), 3);
         match loaded.profiles.get("local-a") {
-            Some(Profile::Local { password, local_path }) => {
+            Some(Profile::Local {
+                password,
+                local_path,
+            }) => {
                 assert_eq!(password, "pw1");
                 assert_eq!(local_path, "/var/restic/a");
             }
             other => panic!("expected Local, got {other:?}"),
         }
         match loaded.profiles.get("s3-b") {
-            Some(Profile::S3 { s3_root, s3_access_key, s3_secret_key, .. }) => {
+            Some(Profile::S3 {
+                s3_root,
+                s3_access_key,
+                s3_secret_key,
+                ..
+            }) => {
                 assert_eq!(s3_root, "/sub/dir");
                 assert_eq!(s3_access_key, "AK");
                 assert_eq!(s3_secret_key, "SK");
@@ -581,9 +601,14 @@ mod tests {
         let raw = fs::read_to_string(&paths.config)?;
         let parsed: toml::Value = toml::from_str(&raw)?;
         let rest = &parsed["profiles"]["rest-auth"];
-        assert_eq!(rest["rest_url"].as_str().unwrap(), "https://r.example.com/repo/");
+        assert_eq!(
+            rest["rest_url"].as_str().unwrap(),
+            "https://r.example.com/repo/"
+        );
         assert_eq!(rest["rest_user"].as_str().unwrap(), "andrew");
-        assert!(crate::crypto::is_passphrase_encrypted(rest["rest_password"].as_str().unwrap()));
+        assert!(crate::crypto::is_passphrase_encrypted(
+            rest["rest_password"].as_str().unwrap()
+        ));
 
         let loaded = load(&paths, &cipher)?;
         match loaded.profiles.get("rest-auth") {
@@ -694,9 +719,18 @@ mod tests {
         let missing = dir.join("missing");
         let never_asked = |_: &str| -> Result<String> { panic!("must not prompt") };
 
-        assert_eq!(confirm_create(&test_paths(&dir), never_asked)?, Some(DirSetup::UseExisting));
-        let default = Paths { explicit: false, ..test_paths(&missing) };
-        assert_eq!(confirm_create(&default, never_asked)?, Some(DirSetup::Create));
+        assert_eq!(
+            confirm_create(&test_paths(&dir), never_asked)?,
+            Some(DirSetup::UseExisting)
+        );
+        let default = Paths {
+            explicit: false,
+            ..test_paths(&missing)
+        };
+        assert_eq!(
+            confirm_create(&default, never_asked)?,
+            Some(DirSetup::Create)
+        );
 
         let yes = Some(DirSetup::Create);
         for (answer, create) in [("y\n", yes), (" YES \r\n", yes), ("n\n", None), ("", None)] {
@@ -715,11 +749,17 @@ mod tests {
     fn existing_dir_that_vanished_is_not_recreated() -> Result<()> {
         let dir = fresh_dir("vanished");
         let paths = test_paths(&dir);
-        assert_eq!(confirm_create(&paths, |_| panic!("must not prompt"))?, Some(DirSetup::UseExisting));
+        assert_eq!(
+            confirm_create(&paths, |_| panic!("must not prompt"))?,
+            Some(DirSetup::UseExisting)
+        );
         fs::remove_dir_all(&dir)?;
 
         let err = acquire_lock(&paths, DirSetup::UseExisting).expect_err("vanished dir must fail");
-        assert!(format!("{err:#}").contains("no longer exists"), "got: {err:#}");
+        assert!(
+            format!("{err:#}").contains("no longer exists"),
+            "got: {err:#}"
+        );
         assert!(!dir.exists(), "a vanished directory must not be recreated");
         Ok(())
     }
@@ -868,7 +908,10 @@ mod tests {
 
         let err = load(&paths, &cipher).expect_err("unsupported cipher should error");
         let msg = format!("{err:#}");
-        assert!(msg.contains("unsupported cipher"), "error should mention unsupported cipher: {msg}");
+        assert!(
+            msg.contains("unsupported cipher"),
+            "error should mention unsupported cipher: {msg}"
+        );
         fs::remove_dir_all(&dir).ok();
         Ok(())
     }
@@ -899,11 +942,17 @@ mod tests {
         let parsed: toml::Value = toml::from_str(&raw)?;
         assert_eq!(parsed["cipher"].as_str().unwrap(), CIPHER_MARKER_PASSPHRASE);
         let pw = parsed["profiles"]["pp-local"]["password"].as_str().unwrap();
-        assert!(crate::crypto::is_passphrase_encrypted(pw), "password should be encrypted, got {pw}");
+        assert!(
+            crate::crypto::is_passphrase_encrypted(pw),
+            "password should be encrypted, got {pw}"
+        );
 
         let loaded = load(&paths, &cipher)?;
         match loaded.profiles.get("pp-local") {
-            Some(Profile::Local { password, local_path }) => {
+            Some(Profile::Local {
+                password,
+                local_path,
+            }) => {
                 assert_eq!(password, "pw");
                 assert_eq!(local_path, "/x");
             }
@@ -932,11 +981,16 @@ mod tests {
         let raw = fs::read_to_string(&paths.config)?;
         let parsed: toml::Value = toml::from_str(&raw)?;
         assert_eq!(parsed["passphrase"]["instance"].as_str().unwrap(), "mysite");
-        assert_eq!(parsed["passphrase"]["instance_sig"].as_str().unwrap(), "c2ln");
+        assert_eq!(
+            parsed["passphrase"]["instance_sig"].as_str().unwrap(),
+            "c2ln"
+        );
         assert_eq!(parsed["passphrase"]["salt"].as_str().unwrap(), "c2FsdA==");
 
         let loaded = load(&paths, &cipher)?;
-        let m = loaded.passphrase.expect("[passphrase] block must round-trip");
+        let m = loaded
+            .passphrase
+            .expect("[passphrase] block must round-trip");
         assert_eq!(m.instance, "mysite");
         assert_eq!(m.instance_sig, "c2ln");
         assert_eq!(m.salt, "c2FsdA==");

@@ -87,9 +87,10 @@ impl RootBacking {
         let empty_readme = Bytes::from(readme_text(None));
         Self {
             created,
-            readme: snapshot
-                .as_ref()
-                .map_or_else(|| empty_readme.clone(), |(s, _, _)| Bytes::from(readme_text(Some(s)))),
+            readme: snapshot.as_ref().map_or_else(
+                || empty_readme.clone(),
+                |(s, _, _)| Bytes::from(readme_text(Some(s))),
+            ),
             empty_readme,
             snapshot: snapshot.map(|(summary, backing, withdrawn)| Folder {
                 info: NodeInfo::synthetic_dir(&summary.short_id, created),
@@ -101,11 +102,17 @@ impl RootBacking {
 
     /// The shared snapshot, unless there is none or it has been withdrawn.
     fn folder(&self) -> Option<&Folder> {
-        self.snapshot.as_ref().filter(|folder| !(folder.withdrawn)())
+        self.snapshot
+            .as_ref()
+            .filter(|folder| !(folder.withdrawn)())
     }
 
     fn readme(&self) -> &Bytes {
-        if self.folder().is_some() { &self.readme } else { &self.empty_readme }
+        if self.folder().is_some() {
+            &self.readme
+        } else {
+            &self.empty_readme
+        }
     }
 
     fn readme_info(&self) -> NodeInfo {
@@ -253,9 +260,9 @@ fn readme_text(snapshot: Option<&SnapshotSummary>) -> String {
                 list(&s.tags),
             ));
         }
-        None => text.push_str(
-            "No snapshot is shared. This README is the only thing in the share.\n\n",
-        ),
+        None => {
+            text.push_str("No snapshot is shared. This README is the only thing in the share.\n\n")
+        }
     }
     text.push_str(
         "About this share\n\
@@ -292,7 +299,11 @@ mod tests {
         let file = backing.open(&p("readme.TXT")).unwrap();
         let size = backing.stat(&p(README_NAME)).unwrap().size;
         let bytes = file.read_at(0, size as u32).unwrap();
-        assert_eq!(bytes.len() as u64, size, "the reported size is the whole file");
+        assert_eq!(
+            bytes.len() as u64,
+            size,
+            "the reported size is the whole file"
+        );
         assert!(file.read_at(size, 16).unwrap().is_empty());
         String::from_utf8(bytes.to_vec()).unwrap()
     }
@@ -344,9 +355,18 @@ mod tests {
         assert!(text.contains("press s on a snapshot"), "{text}");
         assert!(text.is_ascii(), "{text}");
 
-        assert_eq!(backing.open(&p("")).err(), Some(status::FILE_IS_A_DIRECTORY));
-        assert_eq!(backing.list(&p(README_NAME)).err(), Some(status::NOT_A_DIRECTORY));
-        assert_eq!(backing.stat(&p("1a2b3c4d")).err(), Some(status::OBJECT_NAME_NOT_FOUND));
+        assert_eq!(
+            backing.open(&p("")).err(),
+            Some(status::FILE_IS_A_DIRECTORY)
+        );
+        assert_eq!(
+            backing.list(&p(README_NAME)).err(),
+            Some(status::NOT_A_DIRECTORY)
+        );
+        assert_eq!(
+            backing.stat(&p("1a2b3c4d")).err(),
+            Some(status::OBJECT_NAME_NOT_FOUND)
+        );
         assert_eq!(
             backing.list(&p(r"README.txt\inside")).err(),
             Some(status::OBJECT_PATH_NOT_FOUND)
@@ -372,7 +392,10 @@ mod tests {
             .collect();
         inside.sort();
         assert_eq!(inside, ["docs", "top.txt"]);
-        assert!(backing.list(&p("docs")).is_err(), "the tree is not at the root");
+        assert!(
+            backing.list(&p("docs")).is_err(),
+            "the tree is not at the root"
+        );
 
         let file = backing.open(&p(r"1a2b3c4d\docs\a.txt")).unwrap();
         assert_eq!(&file.read_at(0, 3).unwrap()[..], b"aaa");
@@ -427,7 +450,12 @@ mod tests {
 
         withdrawn.store(true, Ordering::SeqCst);
 
-        let names: Vec<String> = backing.list(&p("")).unwrap().into_iter().map(|n| n.name).collect();
+        let names: Vec<String> = backing
+            .list(&p(""))
+            .unwrap()
+            .into_iter()
+            .map(|n| n.name)
+            .collect();
         assert_eq!(names, [README_NAME]);
         assert_eq!(
             backing.stat(&p(r"1a2b3c4d\top.txt")).err(),

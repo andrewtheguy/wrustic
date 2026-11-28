@@ -3,7 +3,10 @@ use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, HighlightSpacing, List, ListItem, Paragraph, Row, Table, TableState, Wrap},
+    widgets::{
+        Block, Borders, Cell, HighlightSpacing, List, ListItem, Paragraph, Row, Table, TableState,
+        Wrap,
+    },
 };
 use tui_input::Input;
 
@@ -24,7 +27,9 @@ pub(crate) fn render(frame: &mut Frame, app: &mut App) {
     // Last, and over the body only: the top and bottom bars stay readable so
     // the user can still see which profile they are in and that a key dismisses
     // the overlay.
-    if app.help_overlay && let Some(rows) = help_rows(&app.screen) {
+    if app.help_overlay
+        && let Some(rows) = help_rows(&app.screen)
+    {
         render_help_overlay(frame, body, rows);
     }
     if app.snapshot_info_overlay
@@ -60,7 +65,10 @@ pub(crate) fn help_rows(screen: &Screen) -> Option<&'static [(&'static str, &'st
             ("Enter", "browse this snapshot's files"),
             ("i", "show this snapshot's full details (untruncated paths)"),
             ("y", "copy this snapshot's full ID to the clipboard"),
-            ("s", "share this snapshot over SMB, replacing the one shared (again to take it out)"),
+            (
+                "s",
+                "share this snapshot over SMB, replacing the one shared (again to take it out)",
+            ),
             ("m", "SMB share: turn it on or off, see how to connect"),
             ("c", "compare this snapshot against another"),
             ("f", "filter the list by host, tag or path"),
@@ -106,9 +114,17 @@ pub(crate) fn help_rows(screen: &Screen) -> Option<&'static [(&'static str, &'st
 /// larger than `area`. The clamp is what keeps the box on an 80x24 terminal
 /// where the longest description alone is wider than the screen.
 fn help_popup_rect(area: Rect, rows: &[(&str, &str)]) -> Rect {
-    let key_width = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
+    let key_width = rows
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0);
     // Each line renders as " <key padded to key_width>  <description>".
-    let longest_desc = rows.iter().map(|(_, d)| d.chars().count()).max().unwrap_or(0);
+    let longest_desc = rows
+        .iter()
+        .map(|(_, d)| d.chars().count())
+        .max()
+        .unwrap_or(0);
     let content_width = 1 + key_width + 2 + longest_desc;
 
     // +2 for the border, +1 for a right-hand margin.
@@ -128,7 +144,11 @@ fn help_popup_rect(area: Rect, rows: &[(&str, &str)]) -> Rect {
 /// A centred box over the body area. Sized to its content and clamped to the
 /// area, so it neither wastes space on a big terminal nor overflows a small one.
 fn render_help_overlay(frame: &mut Frame, area: Rect, rows: &[(&str, &str)]) {
-    let key_width = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
+    let key_width = rows
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0);
     let popup = help_popup_rect(area, rows);
 
     let mut lines: Vec<Line> = rows
@@ -190,7 +210,11 @@ fn render_snapshot_info_overlay(frame: &mut Frame, area: Rect, s: &crate::repo::
 
     let key_width = "Paths".len();
     // Each line renders as " <label padded to key_width>  <value>".
-    let longest = rows.iter().map(|(_, v)| v.chars().count()).max().unwrap_or(0);
+    let longest = rows
+        .iter()
+        .map(|(_, v)| v.chars().count())
+        .max()
+        .unwrap_or(0);
     let content_width = 1 + key_width + 2 + longest;
     // +2 for the border, +1 for a right-hand margin.
     let w = ((content_width + 3) as u16).min(area.width);
@@ -200,7 +224,11 @@ fn render_snapshot_info_overlay(frame: &mut Frame, area: Rect, s: &crate::repo::
     // extra lines, and those lines need rows or the dismiss hint scrolls off.
     let text_rows: usize = rows
         .iter()
-        .map(|(_, v)| (1 + key_width + 2 + v.chars().count()).div_ceil(inner_w).max(1))
+        .map(|(_, v)| {
+            (1 + key_width + 2 + v.chars().count())
+                .div_ceil(inner_w)
+                .max(1)
+        })
         .sum();
     // +2 for the border, +2 for the trailing blank line and the dismiss hint.
     let h = ((text_rows + 4) as u16).min(area.height);
@@ -320,8 +348,7 @@ fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
     let text = bottom_bar_text(app);
     let segments: Vec<&str> = text.split("  ").collect();
     let footer_line = build_footer_line(&segments, content_width);
-    let para = Paragraph::new(footer_line)
-        .block(Block::default().borders(Borders::ALL));
+    let para = Paragraph::new(footer_line).block(Block::default().borders(Borders::ALL));
     frame.render_widget(para, area);
 }
 
@@ -338,7 +365,11 @@ fn build_footer_line(segments: &[&str], width: usize) -> Line<'static> {
     let mut total_width = 0usize;
     let mut fit_count = 0usize;
     for (i, seg) in segments.iter().enumerate() {
-        let needed = if i == 0 { seg.len() } else { sep_len + seg.len() };
+        let needed = if i == 0 {
+            seg.len()
+        } else {
+            sep_len + seg.len()
+        };
         if total_width + needed > width {
             break;
         }
@@ -393,29 +424,31 @@ fn footer_text(screen: &Screen, keychain_enabled: bool) -> &'static str {
                 "any key to continue"
             }
         }
-        Screen::SnapshotContents => {
-            "Enter open  Backspace up  r reload  ? keys  q/Esc back"
+        Screen::SnapshotContents => "Enter open  Backspace up  r reload  ? keys  q/Esc back",
+        Screen::FileDetails => "s share  Up/Dn scroll  ? keys  Esc/Backspace/q back",
+        Screen::ShareUrl => {
+            "y copy short URL  l copy long URL  Esc/Backspace/q back (stops the server)"
         }
-        Screen::FileDetails => {
-            "s share  Up/Dn scroll  ? keys  Esc/Backspace/q back"
-        }
-        Screen::ShareUrl => "y copy short URL  l copy long URL  Esc/Backspace/q back (stops the server)",
         Screen::SmbStarting => "starting the SMB server…",
         Screen::SmbLoading => "opening the repository…",
         Screen::SmbShare => {
             "o server on/off  x unshare  y copy password  m copy mount  Up/Dn scroll  ? keys  Esc/Backspace/q back"
         }
         Screen::PassphraseInstancePrompt => "type  Enter submit  Esc quit",
-        Screen::PassphraseSetup => if keychain_enabled {
-            "Tab/Shift+Tab field  Space toggle  Enter submit  Esc back"
-        } else {
-            "Tab/Shift+Tab field  Enter submit  Esc back"
-        },
-        Screen::PassphraseUnlock => if keychain_enabled {
-            "Tab/Shift+Tab field  Space toggle  Enter submit  Esc quit"
-        } else {
-            "type  Enter submit  Esc quit"
-        },
+        Screen::PassphraseSetup => {
+            if keychain_enabled {
+                "Tab/Shift+Tab field  Space toggle  Enter submit  Esc back"
+            } else {
+                "Tab/Shift+Tab field  Enter submit  Esc back"
+            }
+        }
+        Screen::PassphraseUnlock => {
+            if keychain_enabled {
+                "Tab/Shift+Tab field  Space toggle  Enter submit  Esc quit"
+            } else {
+                "type  Enter submit  Esc quit"
+            }
+        }
         Screen::PassphraseDerivingKey => "working…",
         Screen::AuthMethodChoice => "Up/Dn move  Enter pick  Esc back",
         Screen::SnapshotCompareSecond => {
@@ -460,7 +493,6 @@ fn footer_text(screen: &Screen, keychain_enabled: bool) -> &'static str {
         Screen::Error(_) => "any key to continue",
     }
 }
-
 
 fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
     app.list_header_rows = 0;
@@ -514,15 +546,15 @@ fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(para, area);
         }
         Screen::Verifying => {
-            let para = Paragraph::new("Verifying profile — opening repository with the entered credentials…")
-                .wrap(Wrap { trim: false })
-                .block(Block::bordered().title("Verifying"));
+            let para = Paragraph::new(
+                "Verifying profile — opening repository with the entered credentials…",
+            )
+            .wrap(Wrap { trim: false })
+            .block(Block::bordered().title("Verifying"));
             frame.render_widget(para, area);
         }
         Screen::VerifyFailed(msg) => {
-            let body = format!(
-                "Could not open the repository with this profile:\n\n{msg}",
-            );
+            let body = format!("Could not open the repository with this profile:\n\n{msg}",);
             let para = Paragraph::new(body)
                 .style(Style::new().fg(Color::Yellow))
                 .wrap(Wrap { trim: false })
@@ -574,8 +606,9 @@ fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
             );
         }
         Screen::SnapshotTagSaving => {
-            let para = Paragraph::new("Rewriting snapshot tags under an exclusive repository lock…")
-                .block(Block::bordered().title("Saving tags"));
+            let para =
+                Paragraph::new("Rewriting snapshot tags under an exclusive repository lock…")
+                    .block(Block::bordered().title("Saving tags"));
             frame.render_widget(para, area);
         }
         Screen::SnapshotTagError(msg) => {
@@ -604,13 +637,13 @@ fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(para, area);
         }
         Screen::LoadingDir => {
-            let para = Paragraph::new("Loading directory…")
-                .block(Block::bordered().title("Loading"));
+            let para =
+                Paragraph::new("Loading directory…").block(Block::bordered().title("Loading"));
             frame.render_widget(para, area);
         }
         Screen::LoadingFileDetails => {
-            let para = Paragraph::new("Reading file details…")
-                .block(Block::bordered().title("Loading"));
+            let para =
+                Paragraph::new("Reading file details…").block(Block::bordered().title("Loading"));
             frame.render_widget(para, area);
         }
         Screen::SnapshotContents => render_snapshot_contents(frame, app, area),
@@ -652,16 +685,23 @@ fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
             .areas(area);
             let banner_p = Paragraph::new(banner).style(Style::new().fg(Color::White));
             frame.render_widget(banner_p, banner_area);
-            draw_input_field(frame, input_area, "Instance name", &app.passphrase_instance_input, false, true);
-            let help_p = Paragraph::new("Lowercase letters, digits, and hyphens (max 32 chars).").style(Style::new().fg(Color::White));
+            draw_input_field(
+                frame,
+                input_area,
+                "Instance name",
+                &app.passphrase_instance_input,
+                false,
+                true,
+            );
+            let help_p = Paragraph::new("Lowercase letters, digits, and hyphens (max 32 chars).")
+                .style(Style::new().fg(Color::White));
             frame.render_widget(help_p, help_area);
         }
         Screen::AuthMethodChoice => render_auth_method_choice(frame, app, area),
         Screen::PassphraseSetup => render_passphrase_setup(frame, app, area),
         Screen::PassphraseUnlock => render_passphrase_unlock(frame, app, area),
         Screen::PassphraseDerivingKey => {
-            let para = Paragraph::new("Deriving key…")
-                .block(Block::bordered().title("Passphrase"));
+            let para = Paragraph::new("Deriving key…").block(Block::bordered().title("Passphrase"));
             frame.render_widget(para, area);
         }
         Screen::SnapshotCompareSecond => render_compare_second(frame, app, area),
@@ -757,11 +797,19 @@ fn render_home(frame: &mut Frame, app: &mut App, area: Rect) {
         .config
         .profiles
         .iter()
-        .map(|(name, p)| Row::new([Cell::from(name.clone()), Cell::from(p.backend_kind().label())]))
+        .map(|(name, p)| {
+            Row::new([
+                Cell::from(name.clone()),
+                Cell::from(p.backend_kind().label()),
+            ])
+        })
         .collect();
 
-    let header = Row::new(["Name", "Backend"])
-        .style(Style::new().fg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    let header = Row::new(["Name", "Backend"]).style(
+        Style::new()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let table = Table::new(rows, [Constraint::Length(24), Constraint::Fill(1)])
         .header(header)
@@ -1029,8 +1077,11 @@ fn render_snapshot_picker(
         })
         .collect();
 
-    let header = Row::new(["ID", "Time", "Host", "Tags", "Size", "Paths"])
-        .style(Style::new().fg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    let header = Row::new(["ID", "Time", "Host", "Tags", "Size", "Paths"]).style(
+        Style::new()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let table = Table::new(
         rows,
@@ -1055,7 +1106,11 @@ fn render_snapshot_picker(
 
 fn render_compare_second(frame: &mut Frame, app: &mut App, area: Rect) {
     let visible = app.compare_second_visible_indices();
-    let scope = if app.compare_only_related { "related" } else { "all" };
+    let scope = if app.compare_only_related {
+        "related"
+    } else {
+        "all"
+    };
     let first_short = app
         .compare_first_id
         .as_deref()
@@ -1080,7 +1135,11 @@ fn render_compare_second(frame: &mut Frame, app: &mut App, area: Rect) {
 
 fn render_merge_second(frame: &mut Frame, app: &mut App, area: Rect) {
     let visible = app.merge_second_visible_indices();
-    let first_short = app.merge_first_id.as_deref().map(short_snap_id).unwrap_or("?");
+    let first_short = app
+        .merge_first_id
+        .as_deref()
+        .map(short_snap_id)
+        .unwrap_or("?");
     let title = format!(
         "Merge {first_short}.. — pick the snapshot to merge with it ({})",
         visible.len()
@@ -1148,7 +1207,12 @@ fn render_merge_confirm(frame: &mut Frame, app: &App, area: Rect) {
             format!("  [{}]", s.tags.join(","))
         };
         [
-            format!(" {label}  {}  {}  {}{tags}", short_snap_id(&s.id), s.time, s.host),
+            format!(
+                " {label}  {}  {}  {}{tags}",
+                short_snap_id(&s.id),
+                s.time,
+                s.host
+            ),
             format!("        {}", s.paths.join(", ")),
         ]
     };
@@ -1177,7 +1241,11 @@ fn render_merge_confirm(frame: &mut Frame, app: &App, area: Rect) {
     // both (repo::merged_hostname), which neither host's backups look for.
     let host = crate::repo::merged_hostname(&[newer.host.as_str(), older.host.as_str()])
         .unwrap_or_else(|| "(none)".to_string());
-    let host_note = if newer.host == older.host { "" } else { "  (two hosts: parent of neither)" };
+    let host_note = if newer.host == older.host {
+        ""
+    } else {
+        "  (two hosts: parent of neither)"
+    };
     lines.push(" The new snapshot takes its time from the newer one, and".to_string());
     lines.push(format!("   host   {host}{host_note}"));
     // As the paths say. A backup of a relative path is not laid out that
@@ -1209,23 +1277,40 @@ fn render_merge_confirm(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_compare_loading(frame: &mut Frame, app: &App, area: Rect) {
-    let first = app.compare_first_id.as_deref().map(short_snap_id).unwrap_or("?");
-    let second = app.compare_second_id.as_deref().map(short_snap_id).unwrap_or("?");
+    let first = app
+        .compare_first_id
+        .as_deref()
+        .map(short_snap_id)
+        .unwrap_or("?");
+    let second = app
+        .compare_second_id
+        .as_deref()
+        .map(short_snap_id)
+        .unwrap_or("?");
     let body = format!("Comparing snapshots {first}..{second}…");
     let para = Paragraph::new(body).block(Block::bordered().title("Computing diff"));
     frame.render_widget(para, area);
 }
 
 fn render_compare_results(frame: &mut Frame, app: &mut App, area: Rect) {
-    let first = app.compare_first_id.as_deref().map(short_snap_id).unwrap_or("?");
-    let second = app.compare_second_id.as_deref().map(short_snap_id).unwrap_or("?");
+    let first = app
+        .compare_first_id
+        .as_deref()
+        .map(short_snap_id)
+        .unwrap_or("?");
+    let second = app
+        .compare_second_id
+        .as_deref()
+        .map(short_snap_id)
+        .unwrap_or("?");
     let title = format!("Diff {first}..{second}");
 
     let outer = Block::bordered().title(title);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let [header, body] = Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).areas(inner);
+    let [header, body] =
+        Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).areas(inner);
 
     let (summary_text, rows) = match &app.compare_results {
         Some((sum, changes)) => {
@@ -1241,10 +1326,12 @@ fn render_compare_results(frame: &mut Frame, app: &mut App, area: Rect) {
             );
             let rows: Vec<Row> = changes
                 .iter()
-                .map(|c| Row::new([
-                    Cell::from(c.modifier.as_char().to_string()),
-                    Cell::from(c.path.clone()),
-                ]))
+                .map(|c| {
+                    Row::new([
+                        Cell::from(c.modifier.as_char().to_string()),
+                        Cell::from(c.path.clone()),
+                    ])
+                })
                 .collect();
             (text, rows)
         }
@@ -1267,8 +1354,11 @@ fn render_compare_results(frame: &mut Frame, app: &mut App, area: Rect) {
     let count = rows.len();
     app.list_header_rows = 1;
 
-    let col_header = Row::new(["M", "Path"])
-        .style(Style::new().fg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    let col_header = Row::new(["M", "Path"]).style(
+        Style::new()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(1)])
         .header(col_header)
@@ -1320,7 +1410,11 @@ fn render_merging(frame: &mut Frame, app: &App, area: Rect) {
     );
     // A write being retried (lock::WriteRetries): say why the merge is still
     // going, since nothing else on the screen moves.
-    if let Some(what) = app.merge_retries.as_ref().and_then(|retries| retries.waiting_on()) {
+    if let Some(what) = app
+        .merge_retries
+        .as_ref()
+        .and_then(|retries| retries.waiting_on())
+    {
         body.push_str(&format!(
             "Writing {what} failed in a way that leaves open whether the server still stores \
              it. Giving up would release the lock with that write to come, so it is tried \
@@ -1351,10 +1445,7 @@ fn render_merging(frame: &mut Frame, app: &App, area: Rect) {
 
 fn render_prune_running(frame: &mut Frame, app: &App, area: Rect) {
     const FRAMES: [char; 4] = ['|', '/', '-', '\\'];
-    let elapsed = app
-        .prune_started
-        .map(|t| t.elapsed())
-        .unwrap_or_default();
+    let elapsed = app.prune_started.map(|t| t.elapsed()).unwrap_or_default();
     let spinner = FRAMES[(elapsed.as_millis() / 150) as usize % FRAMES.len()];
     let secs = elapsed.as_secs();
     let mut body = format!(
@@ -1408,10 +1499,7 @@ fn render_prune_done(frame: &mut Frame, app: &mut App, area: Rect, report: &str)
 
 fn render_filter_dim(frame: &mut Frame, app: &mut App, area: Rect) {
     let entries = filter_dim_entries(app.snapshot_filter.is_some());
-    let items: Vec<ListItem> = entries
-        .iter()
-        .map(|e| ListItem::new(e.label()))
-        .collect();
+    let items: Vec<ListItem> = entries.iter().map(|e| ListItem::new(e.label())).collect();
     let list = List::new(items)
         .block(Block::bordered().title("Filter snapshots by"))
         .highlight_style(selection_highlight())
@@ -1454,7 +1542,11 @@ fn render_snapshot_contents(frame: &mut Frame, app: &mut App, area: Rect) {
         .map(|f| f.name.as_str())
         .collect::<Vec<_>>()
         .join("/");
-    let path_display = if path.is_empty() { "/".to_string() } else { format!("/{path}") };
+    let path_display = if path.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{path}")
+    };
     let title = format!(
         "Snap {} {}",
         short_snap_id(&app.browse_snapshot_id),
@@ -1504,7 +1596,11 @@ fn render_snapshot_contents(frame: &mut Frame, app: &mut App, area: Rect) {
         Cell::from(Line::from("Size").alignment(Alignment::Right)),
         Cell::from("Modified"),
     ])
-        .style(Style::new().fg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    .style(
+        Style::new()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let table = Table::new(
         rows,
@@ -1529,8 +1625,8 @@ fn render_snapshot_contents(frame: &mut Frame, app: &mut App, area: Rect) {
 
 fn render_file_details(frame: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.file_details.as_ref() else {
-        let para = Paragraph::new("(no file selected)")
-            .block(Block::bordered().title("File details"));
+        let para =
+            Paragraph::new("(no file selected)").block(Block::bordered().title("File details"));
         frame.render_widget(para, area);
         return;
     };
@@ -1539,7 +1635,11 @@ fn render_file_details(frame: &mut Frame, app: &mut App, area: Rect) {
     lines.push_str(&format!("Name:  {}\n", d.name));
     lines.push_str(&format!("Path:  {}\n", d.full_path));
     lines.push_str(&format!("Type:  {}\n", d.kind_label));
-    lines.push_str(&format!("Size:  {} ({} bytes)\n", human_size(d.size), d.size));
+    lines.push_str(&format!(
+        "Size:  {} ({} bytes)\n",
+        human_size(d.size),
+        d.size
+    ));
     if let Some(m) = d.mode {
         lines.push_str(&format!("Mode:  0{m:o}\n"));
     }
@@ -1586,10 +1686,7 @@ fn render_file_details(frame: &mut Frame, app: &mut App, area: Rect) {
             lines.push('\n');
         }
         if d.content_hashes.len() > MAX {
-            lines.push_str(&format!(
-                "  … ({} more)\n",
-                d.content_hashes.len() - MAX
-            ));
+            lines.push_str(&format!("  … ({} more)\n", d.content_hashes.len() - MAX));
         }
     } else if matches!(d.kind, ContentKind::File) {
         lines.push_str("\n(empty file — no content blobs)\n");
@@ -1598,9 +1695,7 @@ fn render_file_details(frame: &mut Frame, app: &mut App, area: Rect) {
     let para = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
         .scroll((app.file_details_scroll, 0))
-        .block(
-            Block::bordered().title(format!("File details — {}", short_path(&d.full_path))),
-        );
+        .block(Block::bordered().title(format!("File details — {}", short_path(&d.full_path))));
     record_list_area(app, area);
     frame.render_widget(para, area);
 }
@@ -1643,8 +1738,22 @@ fn render_passphrase_setup(frame: &mut Frame, app: &App, area: Rect) {
         ])
         .split(inner_area);
 
-        draw_input_field(frame, areas[0], "Passphrase", &app.passphrase_input, true, app.field_focus == 0);
-        draw_input_field(frame, areas[1], "Confirm passphrase", &app.passphrase_confirm, true, app.field_focus == 1);
+        draw_input_field(
+            frame,
+            areas[0],
+            "Passphrase",
+            &app.passphrase_input,
+            true,
+            app.field_focus == 0,
+        );
+        draw_input_field(
+            frame,
+            areas[1],
+            "Confirm passphrase",
+            &app.passphrase_confirm,
+            true,
+            app.field_focus == 1,
+        );
         render_keychain_checkbox(frame, areas[2], app.save_to_keychain, app.field_focus == 2);
         let help_para = Paragraph::new(help).style(Style::new().fg(Color::White));
         frame.render_widget(help_para, areas[3]);
@@ -1665,7 +1774,10 @@ fn render_passphrase_unlock(frame: &mut Frame, app: &App, area: Rect) {
     };
     let help = if let Some(err) = &app.passphrase_error {
         err.clone()
-    } else if let Some(sig) = meta.map(|m| m.instance_sig.as_str()).filter(|s| !s.is_empty()) {
+    } else if let Some(sig) = meta
+        .map(|m| m.instance_sig.as_str())
+        .filter(|s| !s.is_empty())
+    {
         format!("Signature: {sig}")
     } else {
         "Enter the passphrase to decrypt the config.".to_string()
@@ -1685,7 +1797,14 @@ fn render_passphrase_unlock(frame: &mut Frame, app: &App, area: Rect) {
         ])
         .split(inner_area);
 
-        draw_input_field(frame, areas[1], "Passphrase", &app.passphrase_input, true, app.field_focus == 0);
+        draw_input_field(
+            frame,
+            areas[1],
+            "Passphrase",
+            &app.passphrase_input,
+            true,
+            app.field_focus == 0,
+        );
         render_keychain_checkbox(frame, areas[2], app.save_to_keychain, app.field_focus == 1);
         let help_para = Paragraph::new(help).style(Style::new().fg(Color::White));
         frame.render_widget(help_para, areas[3]);
@@ -1729,7 +1848,10 @@ fn render_share_url(frame: &mut Frame, app: &mut App, area: Rect) {
         // Absolute timestamp in local time — doesn't need re-rendering as
         // the clock advances. `exp` is a u64 unix-seconds; convert via i64.
         let when = jiff::Timestamp::from_second(exp as i64)
-            .and_then(|t| t.in_tz("UTC").map(|z| z.strftime("%Y-%m-%d %H:%M:%S UTC").to_string()))
+            .and_then(|t| {
+                t.in_tz("UTC")
+                    .map(|z| z.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
+            })
             .unwrap_or_else(|_| format!("unix {exp}"));
         let local = jiff::Timestamp::from_second(exp as i64)
             .map(|t| t.to_zoned(jiff::tz::TimeZone::system()))
@@ -1746,9 +1868,7 @@ fn render_share_url(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_str(&format!("\nError: {err}\n"));
     }
 
-    lines.push_str(
-        "\nServer is bound to this file only. Leaving this screen stops it.",
-    );
+    lines.push_str("\nServer is bound to this file only. Leaving this screen stops it.");
 
     let para = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
@@ -1765,11 +1885,17 @@ fn render_share_url(frame: &mut Frame, app: &mut App, area: Rect) {
 // out of reach.
 fn render_smb_share(frame: &mut Frame, app: &mut App, area: Rect) {
     let panel = |lines: Vec<Line<'static>>, title: String, border: Color| {
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .block(Block::bordered().title(title).border_style(Style::new().fg(border)))
+        Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+            Block::bordered()
+                .title(title)
+                .border_style(Style::new().fg(border)),
+        )
     };
-    let mut panels = vec![panel(smb_server_lines(app), " SMB server ".into(), Color::Reset)];
+    let mut panels = vec![panel(
+        smb_server_lines(app),
+        " SMB server ".into(),
+        Color::Reset,
+    )];
     let shared = smb_shared_lines(app);
     if !shared.is_empty() {
         panels.push(panel(shared, " Shared snapshot ".into(), Color::Reset));
@@ -1834,7 +1960,10 @@ fn smb_server_lines(app: &App) -> Vec<Line<'static>> {
     let Some(server) = app.smb_server.as_ref() else {
         return vec![Line::from(vec![
             Span::raw("Status:   "),
-            Span::styled("off", Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "off",
+                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
             Span::raw("  — press o to turn it on"),
         ])];
     };
@@ -1864,7 +1993,10 @@ fn smb_server_lines(app: &App) -> Vec<Line<'static>> {
             app.smb.tun_addrs.adapter_ip()
         )));
     }
-    lines.push(Line::from(format!("Username: {}", crate::smb::DEFAULT_SHARE_USER)));
+    lines.push(Line::from(format!(
+        "Username: {}",
+        crate::smb::DEFAULT_SHARE_USER
+    )));
     if let Some(pw) = app.smb_password.as_deref() {
         lines.push(Line::from(format!(
             "Password: {pw}  (new each time the server is turned on)"
@@ -1897,7 +2029,10 @@ fn smb_shared_lines(app: &App) -> Vec<Line<'static>> {
                 s.short_id.clone(),
                 Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
             ),
-            Span::raw(format!("  {}  {}  profile {}{tags}", s.time, s.host, s.profile)),
+            Span::raw(format!(
+                "  {}  {}  profile {}{tags}",
+                s.time, s.host, s.profile
+            )),
         ]),
         Line::from(format!("Paths:  {}", s.paths.join(", "))),
         Line::from(format!(
@@ -1982,7 +2117,10 @@ fn smb_connecting_lines(app: &App) -> Vec<Line<'static>> {
     // argument. A password on a command line is readable by every process on
     // the machine for as long as the command runs, and stays in shell history
     // — or console history on Windows — long after.
-    lines.push(Line::styled("Mount it with (each prompts for the password above):", note));
+    lines.push(Line::styled(
+        "Mount it with (each prompts for the password above):",
+        note,
+    ));
     lines.push(Line::from(""));
 
     let cmds = server.mount_commands();
@@ -1991,7 +2129,10 @@ fn smb_connecting_lines(app: &App) -> Vec<Line<'static>> {
     lines.push(Line::from(""));
 
     lines.push(Line::styled("macOS", heading));
-    lines.push(Line::styled("  Finder → Go → Connect to Server (Cmd+K), then enter:", note));
+    lines.push(Line::styled(
+        "  Finder → Go → Connect to Server (Cmd+K), then enter:",
+        note,
+    ));
     lines.push(Line::styled(format!("  {}", cmds.macos), command));
     if !server.on_standard_port() {
         // Finder asks for the share list on the standard port only, so on any
@@ -2009,7 +2150,10 @@ fn smb_connecting_lines(app: &App) -> Vec<Line<'static>> {
         // A UNC path works in Explorer's address bar and in any program that
         // takes one, not only as a mapped drive letter.
         lines.push(Line::styled(
-            format!("  Or paste {} straight into Explorer's address bar.", cmds.unc),
+            format!(
+                "  Or paste {} straight into Explorer's address bar.",
+                cmds.unc
+            ),
             note,
         ));
     } else {
@@ -2113,7 +2257,8 @@ fn render_snapshot_delete_confirm(frame: &mut Frame, app: &mut App, area: Rect) 
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let [header, body] = Layout::vertical([Constraint::Length(8), Constraint::Fill(1)]).areas(inner);
+    let [header, body] =
+        Layout::vertical([Constraint::Length(8), Constraint::Fill(1)]).areas(inner);
 
     let tags = info
         .filter(|i| !i.tags.is_empty())
@@ -2123,7 +2268,10 @@ fn render_snapshot_delete_confirm(frame: &mut Frame, app: &mut App, area: Rect) 
         summary.push_str(&format!("\nTags: {tags}"));
     }
     if let Some(info) = info {
-        let files = info.files.map(|n| n.to_string()).unwrap_or_else(|| "?".into());
+        let files = info
+            .files
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "?".into());
         let bytes = info.bytes.map(human_size).unwrap_or_else(|| "?".into());
         summary.push_str(&format!("\n\nContents: {files} files, {bytes}"));
     }
@@ -2204,7 +2352,11 @@ fn render_snapshot_delete_confirm(frame: &mut Frame, app: &mut App, area: Rect) 
         Cell::from(Line::from("Size").alignment(Alignment::Right)),
         Cell::from("Path"),
     ])
-    .style(Style::new().fg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    .style(
+        Style::new()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let table = Table::new(
         rows,
@@ -2225,7 +2377,9 @@ fn render_snapshot_delete_confirm(frame: &mut Frame, app: &mut App, area: Rect) 
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, Screen, fit_columns, footer_text, help_popup_rect, help_rows, human_size, short_path};
+    use super::{
+        Rect, Screen, fit_columns, footer_text, help_popup_rect, help_rows, human_size, short_path,
+    };
 
     /// The screens these checks cover. `Screen` has no way to enumerate itself,
     /// so this is by hand: a screen added later is not checked until it is added
@@ -2265,7 +2419,11 @@ mod tests {
         let cut = fit_columns("wrustic — profile: 日本語のプロファイル".into(), 24);
         assert!(width(&cut) <= 24, "{cut:?} is {} columns", width(&cut));
         assert!(cut.ends_with('…') && cut.contains("日本"), "{cut:?}");
-        assert_eq!(fit_columns("日本".into(), 2), "…", "a wide char that does not fit is dropped whole");
+        assert_eq!(
+            fit_columns("日本".into(), 2),
+            "…",
+            "a wide char that does not fit is dropped whole"
+        );
         assert_eq!(fit_columns("abc".into(), 0), "");
     }
 
@@ -2319,7 +2477,10 @@ mod tests {
             assert!(!rows.is_empty());
             let mut seen: Vec<String> = Vec::new();
             for (k, d) in rows {
-                assert!(!k.is_empty() && !d.is_empty(), "empty help row: {k:?} {d:?}");
+                assert!(
+                    !k.is_empty() && !d.is_empty(),
+                    "empty help row: {k:?} {d:?}"
+                );
                 let k = normalize(k);
                 assert!(!seen.contains(&k), "duplicate help key {k:?}");
                 seen.push(k);
@@ -2330,7 +2491,12 @@ mod tests {
     #[test]
     fn help_popup_is_centred_and_fits_its_content() {
         let rows: &[(&str, &str)] = &[("Enter", "open"), ("q", "quit")];
-        let area = Rect { x: 4, y: 2, width: 80, height: 24 };
+        let area = Rect {
+            x: 4,
+            y: 2,
+            width: 80,
+            height: 24,
+        };
         let popup = help_popup_rect(area, rows);
 
         // " Enter  open" = 12 columns, +3 for borders and margin.
@@ -2345,14 +2511,22 @@ mod tests {
     #[test]
     fn help_popup_never_exceeds_a_small_terminal() {
         // Every real help list is wider and taller than this.
-        let area = Rect { x: 0, y: 0, width: 20, height: 5 };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 5,
+        };
         for screen in every_screen() {
             let Some(rows) = help_rows(&screen) else {
                 continue;
             };
             let popup = help_popup_rect(area, rows);
             assert!(popup.width <= area.width, "{popup:?} wider than {area:?}");
-            assert!(popup.height <= area.height, "{popup:?} taller than {area:?}");
+            assert!(
+                popup.height <= area.height,
+                "{popup:?} taller than {area:?}"
+            );
             assert!(popup.x + popup.width <= area.x + area.width);
             assert!(popup.y + popup.height <= area.y + area.height);
         }

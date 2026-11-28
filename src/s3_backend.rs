@@ -75,8 +75,11 @@ fn build_operator(
         .context("creating the S3 backend")?
         .with_context(context);
     if policy.retries > 0 {
-        operator =
-            operator.layer(RetryLayer::new().with_max_times(policy.retries).with_jitter());
+        operator = operator.layer(
+            RetryLayer::new()
+                .with_max_times(policy.retries)
+                .with_jitter(),
+        );
     }
 
     let _guard = runtime().enter();
@@ -101,8 +104,10 @@ impl S3LockBackend {
         dir: &str,
     ) -> Result<Self> {
         let operator = |policy| {
-            build_operator(endpoint, bucket, region, root, access_key, secret_key, policy)
-                .with_context(|| format!("creating the S3 {dir} backend"))
+            build_operator(
+                endpoint, bucket, region, root, access_key, secret_key, policy,
+            )
+            .with_context(|| format!("creating the S3 {dir} backend"))
         };
         Ok(Self {
             operator: operator(RequestPolicy::STANDARD)?,
@@ -198,9 +203,10 @@ impl S3DataBackend {
         secret_key: &str,
         policy: RequestPolicy,
     ) -> Result<Self> {
-        let operator =
-            build_operator(endpoint, bucket, region, root, access_key, secret_key, policy)
-                .context("creating the S3 data backend")?;
+        let operator = build_operator(
+            endpoint, bucket, region, root, access_key, secret_key, policy,
+        )
+        .context("creating the S3 data backend")?;
         Ok(Self { operator })
     }
 
@@ -218,9 +224,13 @@ impl S3DataBackend {
 }
 
 fn backend_error(err: opendal::Error, what: &str, path: &str) -> Box<RusticError> {
-    RusticError::with_source(ErrorKind::Backend, "S3 backend: {what} failed for `{path}`", err)
-        .attach_context("what", what.to_string())
-        .attach_context("path", path.to_string())
+    RusticError::with_source(
+        ErrorKind::Backend,
+        "S3 backend: {what} failed for `{path}`",
+        err,
+    )
+    .attach_context("what", what.to_string())
+    .attach_context("path", path.to_string())
 }
 
 impl ReadBackend for S3DataBackend {
@@ -461,9 +471,20 @@ mod tests {
         const IMPATIENT: std::time::Duration = std::time::Duration::from_millis(500);
 
         fn operator(&self, retries: usize) -> Operator {
-            let policy = RequestPolicy { retries, read_timeout: Self::IMPATIENT };
-            build_operator(&self.endpoint, "bucket", "us-east-1", "", "key", "secret", policy)
-                .expect("an operator for the mock")
+            let policy = RequestPolicy {
+                retries,
+                read_timeout: Self::IMPATIENT,
+            };
+            build_operator(
+                &self.endpoint,
+                "bucket",
+                "us-east-1",
+                "",
+                "key",
+                "secret",
+                policy,
+            )
+            .expect("an operator for the mock")
         }
 
         fn backend(&self) -> S3LockBackend {
@@ -505,23 +526,27 @@ mod tests {
     // which goes on to store it.
     #[test]
     fn a_write_is_one_put_and_reports_that_puts_outcome() {
-        let refused = |error: &anyhow::Error| {
-            crate::lock::server_refused(crate::lock::as_std_error(error))
-        };
+        let refused =
+            |error: &anyhow::Error| crate::lock::server_refused(crate::lock::as_std_error(error));
         let id: Id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .parse()
             .unwrap();
 
         // What a retrying operator makes of it.
         let mock = PutMock::start(true, ACCESS_DENIED);
-        let err = mock.operator(2).write("snapshots/aaaa", "late").expect_err("refused");
+        let err = mock
+            .operator(2)
+            .write("snapshots/aaaa", "late")
+            .expect_err("refused");
         assert_eq!(err.kind(), opendal::ErrorKind::PermissionDenied, "{err}");
         assert_eq!(mock.puts(), 2, "the refusal is a second PUT's");
         mock.release();
 
         let mock = PutMock::start(true, ACCESS_DENIED);
         let backend = mock.backend();
-        let err = backend.write("aaaa", b"late").expect_err("no answer in time");
+        let err = backend
+            .write("aaaa", b"late")
+            .expect_err("no answer in time");
         assert!(!refused(&err), "{err:#}");
         assert!(backend.failed_write_can_land_later(&err), "{err:#}");
         mock.wait_for(|put| put.held);
@@ -539,9 +564,16 @@ mod tests {
         // (`repo::merge_snapshots` builds it with `RequestPolicy::ONE_ATTEMPT`
         // for that).
         let mock = PutMock::start(true, ACCESS_DENIED);
-        let data = S3DataBackend { operator: mock.operator(RequestPolicy::ONE_ATTEMPT.retries) };
+        let data = S3DataBackend {
+            operator: mock.operator(RequestPolicy::ONE_ATTEMPT.retries),
+        };
         let err = data
-            .write_bytes(FileType::Index, &id, false, Bytes::from_static(b"late").into())
+            .write_bytes(
+                FileType::Index,
+                &id,
+                false,
+                Bytes::from_static(b"late").into(),
+            )
             .expect_err("no answer in time");
         assert!(!crate::lock::server_refused(&*err), "{err}");
         mock.wait_for(|put| put.held);
@@ -561,7 +593,11 @@ mod tests {
             let err = backend.write("aaaa", b"never").expect_err("not stored");
             assert_eq!(mock.puts(), 1, "{answer:?}");
             let refused = crate::lock::server_refused(crate::lock::as_std_error(&err));
-            assert_eq!(refused, !backend.failed_write_can_land_later(&err), "{answer:?}");
+            assert_eq!(
+                refused,
+                !backend.failed_write_can_land_later(&err),
+                "{answer:?}"
+            );
             refused
         };
         for answer in [
@@ -605,7 +641,12 @@ mod tests {
 
         assert!(backend.location().starts_with("opendal:s3:"));
         assert!(backend.list_with_size(FileType::Config).unwrap().is_empty());
-        assert!(backend.list_with_size(FileType::Snapshot).unwrap().is_empty());
+        assert!(
+            backend
+                .list_with_size(FileType::Snapshot)
+                .unwrap()
+                .is_empty()
+        );
 
         let id: Id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .parse()
@@ -620,7 +661,9 @@ mod tests {
         );
         assert_eq!(backend.read_full(FileType::Snapshot, &id).unwrap(), payload);
         assert_eq!(
-            backend.read_partial(FileType::Snapshot, &id, false, 9, 7).unwrap(),
+            backend
+                .read_partial(FileType::Snapshot, &id, false, 9, 7)
+                .unwrap(),
             Bytes::from_static(b"payload")
         );
 
@@ -639,8 +682,15 @@ mod tests {
         );
 
         backend.remove(FileType::Snapshot, &id, false).unwrap();
-        backend.remove(FileType::Config, &Id::default(), false).unwrap();
-        assert!(backend.list_with_size(FileType::Snapshot).unwrap().is_empty());
+        backend
+            .remove(FileType::Config, &Id::default(), false)
+            .unwrap();
+        assert!(
+            backend
+                .list_with_size(FileType::Snapshot)
+                .unwrap()
+                .is_empty()
+        );
         assert!(backend.list_with_size(FileType::Config).unwrap().is_empty());
     }
 }

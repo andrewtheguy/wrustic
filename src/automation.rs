@@ -86,7 +86,10 @@ fn profile_named<'a>(config: &'a Config, paths: &Paths, name: &str) -> Result<&'
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    bail!("no profile `{name}` in {} (available: {available})", paths.config.display());
+    bail!(
+        "no profile `{name}` in {} (available: {available})",
+        paths.config.display()
+    );
 }
 
 /// What `merge` prints on stdout, as one JSON object — the contract scripts
@@ -143,19 +146,21 @@ fn run_merge(
 /// one that says the merge itself is done, and names its snapshot.
 fn write_report(out: &mut impl std::io::Write, report: &MergeReport) -> Result<()> {
     let line = serde_json::to_string(report)?;
-    writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| {
-        let why = if e.kind() == std::io::ErrorKind::BrokenPipe {
-            "whatever was reading stdout closed it".to_string()
-        } else {
-            e.to_string()
-        };
-        anyhow!(
-            "the merge is done and snapshot {} is in the repository, but its result could \
+    writeln!(out, "{line}")
+        .and_then(|()| out.flush())
+        .map_err(|e| {
+            let why = if e.kind() == std::io::ErrorKind::BrokenPipe {
+                "whatever was reading stdout closed it".to_string()
+            } else {
+                e.to_string()
+            };
+            anyhow!(
+                "the merge is done and snapshot {} is in the repository, but its result could \
              not be written to stdout: {why}. Do not run it again for this: that would merge \
              a second time",
-            report.snapshot_id
-        )
-    })
+                report.snapshot_id
+            )
+        })
 }
 
 fn merge(
@@ -300,8 +305,14 @@ fn render_dotenv(vars: &[(String, String)]) -> Result<String> {
 /// handing the whole map to restic, not our stdin pipe.
 fn env_vars(profile: &Profile) -> Result<Vec<(String, String)>> {
     let mut vars = vec![
-        ("RESTIC_REPOSITORY".to_string(), crate::restic::repo_url(profile)?),
-        ("RESTIC_PASSWORD".to_string(), profile.password().to_string()),
+        (
+            "RESTIC_REPOSITORY".to_string(),
+            crate::restic::repo_url(profile)?,
+        ),
+        (
+            "RESTIC_PASSWORD".to_string(),
+            profile.password().to_string(),
+        ),
     ];
     if let Profile::S3 {
         s3_access_key,
@@ -526,7 +537,10 @@ mod tests {
         }
 
         let vars = vec![
-            ("RESTIC_REPOSITORY".to_string(), "rest:http://h/repo".to_string()),
+            (
+                "RESTIC_REPOSITORY".to_string(),
+                "rest:http://h/repo".to_string(),
+            ),
             ("RESTIC_PASSWORD".to_string(), "pw=with=equals".to_string()),
         ];
         assert_eq!(
@@ -538,7 +552,8 @@ mod tests {
     /// Scratch file under the project's tmp/, unique per test and per
     /// process so a parallel run never collides.
     fn passphrase_file(name: &str, contents: &[u8]) -> std::path::PathBuf {
-        let dir = std::path::Path::new("tmp").join(format!("pwfile-{}-{}", name, std::process::id()));
+        let dir =
+            std::path::Path::new("tmp").join(format!("pwfile-{}-{}", name, std::process::id()));
         std::fs::create_dir_all(&dir).expect("create test dir");
         let path = dir.join("passphrase");
         std::fs::write(&path, contents).expect("write passphrase file");
@@ -553,7 +568,11 @@ mod tests {
         for (name, contents, want) in [
             ("plain", &b"Right Passphrase 1!"[..], "Right Passphrase 1!"),
             ("lf", &b"Right Passphrase 1!\n"[..], "Right Passphrase 1!"),
-            ("crlf", &b"Right Passphrase 1!\r\n"[..], "Right Passphrase 1!"),
+            (
+                "crlf",
+                &b"Right Passphrase 1!\r\n"[..],
+                "Right Passphrase 1!",
+            ),
             ("spaced", &b" pad ded \n"[..], " pad ded "),
             ("two-lf", &b"pw\n\n"[..], "pw\n"),
         ] {
@@ -655,12 +674,21 @@ mod tests {
         let given = [first[..8].to_ascii_uppercase(), second.clone()];
         let report = merge(fixture.profile(), &given, &Default::default()).expect("merge");
         assert_eq!(report.sources, vec![first.clone(), second.clone()]);
-        assert!(!report.late_write_possible, "a local write is over when it returns");
-        let rows = crate::repo::load_snapshots(fixture.profile()).expect("list snapshots").rows;
+        assert!(
+            !report.late_write_possible,
+            "a local write is over when it returns"
+        );
+        let rows = crate::repo::load_snapshots(fixture.profile())
+            .expect("list snapshots")
+            .rows;
         assert_eq!(rows.len(), 3, "the sources are kept");
         assert!(report.snapshot_id != first && report.snapshot_id != second);
         assert!(rows.iter().any(|row| row.id == report.snapshot_id));
-        assert_eq!(fixture.lock_count(), 0, "the lock is given up before the report");
+        assert_eq!(
+            fixture.lock_count(),
+            0,
+            "the lock is given up before the report"
+        );
 
         let json: serde_json::Value =
             serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
@@ -699,7 +727,10 @@ mod tests {
         write_report(&mut written, &report).expect("a writable stdout");
         assert!(written.ends_with(b"\"late_write_possible\":false}\n"));
 
-        for kind in [std::io::ErrorKind::StorageFull, std::io::ErrorKind::BrokenPipe] {
+        for kind in [
+            std::io::ErrorKind::StorageFull,
+            std::io::ErrorKind::BrokenPipe,
+        ] {
             let err = write_report(&mut Refusing(kind), &report).expect_err("an unwritable stdout");
             let message = format!("{err:#}");
             assert!(message.contains(&report.snapshot_id), "{message}");
@@ -721,7 +752,10 @@ mod tests {
         retries.stop();
         let err = merge(fixture.profile(), &[first, second], &retries)
             .expect_err("a stopped merge must not run");
-        assert!(format!("{err:#}").contains("stopped before it began"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("stopped before it began"),
+            "{err:#}"
+        );
         assert_eq!(fixture.fingerprint().expect("fingerprint"), before);
         assert_eq!(fixture.lock_count(), 0);
     }
@@ -743,5 +777,4 @@ mod tests {
             ]
         );
     }
-
 }

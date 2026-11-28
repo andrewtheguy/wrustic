@@ -93,7 +93,10 @@ mod tests {
         // covers the store actually being usable and not merely installed.
         let instance = format!("mock-{}", std::process::id());
         save_passphrase(&instance, "in-memory only").expect("save into the mock");
-        assert_eq!(load_passphrase(&instance).as_deref(), Some("in-memory only"));
+        assert_eq!(
+            load_passphrase(&instance).as_deref(),
+            Some("in-memory only")
+        );
     }
 
     /// Round-trips a throwaway secret through Windows Credential Manager.

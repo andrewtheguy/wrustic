@@ -18,11 +18,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
 use aes256ctr_poly1305aes::{
     Aes256CtrPoly1305Aes,
     aead::{Aead, AeadInPlace},
 };
+use anyhow::{Context, Result, anyhow, bail};
 use jiff::Timestamp;
 use rand::Rng;
 use rustic_core::{
@@ -40,8 +40,11 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const STALE_TIMEOUT_SECS: i64 = 30 * 60;
 // Between attempts to store a file that a backend keeps failing to write
 // (`RepoLock::write_unpacked_while_held`).
-const WRITE_RETRY_PAUSE: Duration =
-    if cfg!(test) { Duration::from_millis(2) } else { Duration::from_secs(5) };
+const WRITE_RETRY_PAUSE: Duration = if cfg!(test) {
+    Duration::from_millis(2)
+} else {
+    Duration::from_secs(5)
+};
 
 /// What an operation that retries its writes shares with whoever watches it:
 /// the watcher can read what is being retried, and can end the retrying.
@@ -72,11 +75,17 @@ impl WriteRetries {
 
     /// The file whose write is being retried right now, if one is.
     pub(crate) fn waiting_on(&self) -> Option<String> {
-        self.waiting_on.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.waiting_on
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn set_waiting_on(&self, what: Option<String>) {
-        *self.waiting_on.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = what;
+        *self
+            .waiting_on
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = what;
     }
 
     // The pause between two attempts, cut short when the retrying is stopped.
@@ -232,9 +241,7 @@ fn process_exists(pid: i32) -> bool {
 #[cfg(windows)]
 fn process_exists(pid: i32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     if pid <= 0 {
         return false;
     }
@@ -276,7 +283,10 @@ impl RepoCrypto {
         key[0..32].copy_from_slice(&mk.encrypt);
         key[32..48].copy_from_slice(&mk.mac.k);
         key[48..64].copy_from_slice(&mk.mac.r);
-        Ok(Self { key, compress: repo.config().version >= 2 })
+        Ok(Self {
+            key,
+            compress: repo.config().version >= 2,
+        })
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>> {
@@ -392,7 +402,9 @@ pub(crate) struct LocalLockBackend {
 
 impl LocalLockBackend {
     pub(crate) fn new(repo_path: &str, dir: &str) -> Self {
-        Self { dir: std::path::Path::new(repo_path).join(dir) }
+        Self {
+            dir: std::path::Path::new(repo_path).join(dir),
+        }
     }
 }
 
@@ -500,7 +512,9 @@ impl RestLockBackend {
     }
 
     fn item_url(&self, name: &str) -> Result<url::Url> {
-        self.dir_url.join(name).with_context(|| format!("building URL for {name}"))
+        self.dir_url
+            .join(name)
+            .with_context(|| format!("building URL for {name}"))
     }
 }
 
@@ -531,7 +545,10 @@ impl LockBackend for RestLockBackend {
                         .get("name")
                         .and_then(|n| n.as_str())
                         .ok_or_else(|| anyhow!("REST lock list entry without name: {item}"))?;
-                    let size = obj.get("size").and_then(serde_json::Value::as_u64).unwrap_or(u64::MAX);
+                    let size = obj
+                        .get("size")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(u64::MAX);
                     out.push((name.to_string(), size));
                 }
                 other => bail!("unexpected REST lock list entry: {other}"),
@@ -549,7 +566,9 @@ impl LockBackend for RestLockBackend {
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        let resp = resp.error_for_status().with_context(|| format!("reading lock {name}"))?;
+        let resp = resp
+            .error_for_status()
+            .with_context(|| format!("reading lock {name}"))?;
         Ok(Some(resp.bytes().context("reading lock body")?.to_vec()))
     }
 
@@ -572,7 +591,8 @@ impl LockBackend for RestLockBackend {
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(());
         }
-        resp.error_for_status().with_context(|| format!("removing lock {name}"))?;
+        resp.error_for_status()
+            .with_context(|| format!("removing lock {name}"))?;
         Ok(())
     }
 
@@ -584,7 +604,9 @@ impl LockBackend for RestLockBackend {
 /// Lock-file access for a profile's repository. Independent of the
 /// rustic_core backend an open `Repository` uses — rustic_core's `FileType`
 /// enum cannot address `locks/` at all.
-pub(crate) fn backend_for_profile(profile: &crate::config::Profile) -> Result<Arc<dyn LockBackend>> {
+pub(crate) fn backend_for_profile(
+    profile: &crate::config::Profile,
+) -> Result<Arc<dyn LockBackend>> {
     dir_backend_for_profile(profile, "locks")
 }
 
@@ -605,9 +627,17 @@ fn dir_backend_for_profile(
     use crate::config::Profile;
     Ok(match profile {
         Profile::Local { local_path, .. } => Arc::new(LocalLockBackend::new(local_path, dir)),
-        Profile::Rest { rest_url, rest_user, rest_password, .. } => {
-            Arc::new(RestLockBackend::new(rest_url, rest_user, rest_password, dir)?)
-        }
+        Profile::Rest {
+            rest_url,
+            rest_user,
+            rest_password,
+            ..
+        } => Arc::new(RestLockBackend::new(
+            rest_url,
+            rest_user,
+            rest_password,
+            dir,
+        )?),
         Profile::S3 {
             s3_endpoint,
             s3_bucket,
@@ -726,7 +756,14 @@ impl RepoLock {
             let backend = Arc::clone(&backend);
             let shared = Arc::clone(&shared);
             std::thread::spawn(move || {
-                refresh_loop(&backend, &crypto, exclusive, refresh_interval, poison_after, &shared);
+                refresh_loop(
+                    &backend,
+                    &crypto,
+                    exclusive,
+                    refresh_interval,
+                    poison_after,
+                    &shared,
+                );
             })
         };
         Ok(Self {
@@ -821,9 +858,7 @@ impl RepoLock {
             bail!("the operation was stopped; nothing was written");
         }
         let is_stored = || matches!(backend.read(&name), Ok(Some(found)) if found == sealed);
-        let lands_later = |written: &Result<()>| {
-            matches!(written, Err(e) if backend.failed_write_can_land_later(e))
-        };
+        let lands_later = |written: &Result<()>| matches!(written, Err(e) if backend.failed_write_can_land_later(e));
         let mut written = backend.write(&name, &sealed);
         let mut stored = written.is_ok();
         let a_write_failed = written.is_err();
@@ -865,7 +900,10 @@ impl RepoLock {
         retries.set_waiting_on(None);
         let lost = self.poisoned();
         if stored && !lost {
-            return Ok(Published { name, attempt_still_open: open > 0 });
+            return Ok(Published {
+                name,
+                attempt_still_open: open > 0,
+            });
         }
         let unsettled = open > 0;
         let why = match (&written, lost) {
@@ -1001,11 +1039,18 @@ pub(crate) fn gate_writes(
     let gated = |inner: Arc<dyn WriteBackend>,
                  one_attempt: Arc<dyn WriteBackend>|
      -> Arc<dyn WriteBackend> {
-        Arc::new(LockGatedBackend { inner, one_attempt, gate: gate.clone() })
+        Arc::new(LockGatedBackend {
+            inner,
+            one_attempt,
+            gate: gate.clone(),
+        })
     };
     let gated = RepositoryBackends::new(
         gated(backends.repository(), one_attempt.repository()),
-        backends.repo_hot().zip(one_attempt.repo_hot()).map(|(hot, once)| gated(hot, once)),
+        backends
+            .repo_hot()
+            .zip(one_attempt.repo_hot())
+            .map(|(hot, once)| gated(hot, once)),
     );
     (gated, gate)
 }
@@ -1036,7 +1081,11 @@ impl WriteGate {
     /// Waits for the writes under way and refuses every later one. Idempotent.
     pub(crate) fn close(&self) {
         use std::sync::PoisonError;
-        *self.0.closed.write().unwrap_or_else(PoisonError::into_inner) = true;
+        *self
+            .0
+            .closed
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = true;
     }
 
     /// A guard that closes the gate when dropped. Declared after the lock it
@@ -1054,7 +1103,11 @@ impl WriteGate {
     /// the next prune collects.
     pub(crate) fn unconfirmed_removals(&self) -> Vec<String> {
         use std::sync::PoisonError;
-        self.0.unconfirmed.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.0
+            .unconfirmed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether an index file was stored with another attempt at writing it
@@ -1062,7 +1115,9 @@ impl WriteGate {
     /// attempt writes the same file again, which changes nothing — unless a
     /// prune has removed the file by then, and the packs it names.
     pub(crate) fn attempt_still_open(&self) -> bool {
-        self.0.attempt_still_open.load(std::sync::atomic::Ordering::SeqCst)
+        self.0
+            .attempt_still_open
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn lock_lost(&self) -> bool {
@@ -1148,7 +1203,12 @@ impl WriteBackend for LockGatedBackend {
         use std::sync::PoisonError;
         // Shared for the whole write, so that `WriteGate::close` returns only
         // when no write is under way.
-        let closed = self.gate.0.closed.read().unwrap_or_else(PoisonError::into_inner);
+        let closed = self
+            .gate
+            .0
+            .closed
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
         if *closed {
             return Err(RusticError::new(
                 ErrorKind::Backend,
@@ -1169,10 +1229,12 @@ impl WriteBackend for LockGatedBackend {
             ));
         }
         let what = format!("{} {}", tpe.dirname(), id.to_hex().as_str());
-        let lands_later = |written: &RusticResult<()>| {
-            matches!(written, Err(e) if (self.gate.0.failed_write_can_land_later)(e))
+        let lands_later = |written: &RusticResult<()>| matches!(written, Err(e) if (self.gate.0.failed_write_can_land_later)(e));
+        let writer = if tpe == FileType::Pack {
+            &self.inner
+        } else {
+            &self.one_attempt
         };
-        let writer = if tpe == FileType::Pack { &self.inner } else { &self.one_attempt };
         let mut written = writer.write_bytes(tpe, id, cacheable, content.clone());
         // How many attempts the backend may yet complete.
         let mut open = usize::from(lands_later(&written));
@@ -1405,11 +1467,13 @@ fn seal_named(crypto: &RepoCrypto, plain: &[u8]) -> Result<(String, Vec<u8>)> {
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-        use std::fmt::Write;
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            use std::fmt::Write;
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 // Conflict rules (restic lock.go checkForOtherLocks): a non-exclusive lock
@@ -1540,7 +1604,9 @@ type SighupDisposition = ();
 static LOCKS_HELD: Mutex<(usize, Option<SighupDisposition>)> = Mutex::new((0, None));
 
 fn sighup_ignore_acquire() {
-    let mut held = LOCKS_HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = LOCKS_HELD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if held.0 == 0 {
         #[cfg(unix)]
         unsafe {
@@ -1554,7 +1620,9 @@ fn sighup_ignore_acquire() {
 }
 
 fn sighup_ignore_release() {
-    let mut held = LOCKS_HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = LOCKS_HELD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     held.0 -= 1;
     if held.0 == 0 {
         #[cfg(unix)]
@@ -1578,7 +1646,9 @@ fn sighup_ignore_release() {
 #[cfg(test)]
 pub(crate) fn test_acquire_guard() -> std::sync::MutexGuard<'static, ()> {
     static ACQUIRING: Mutex<()> = Mutex::new(());
-    ACQUIRING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    ACQUIRING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -1677,10 +1747,17 @@ mod tests {
                 bail!("injected write failure");
             }
             if self.hold_writes.load(Ordering::SeqCst) {
-                self.held.lock().unwrap().push((name.to_string(), data.to_vec()));
+                self.held
+                    .lock()
+                    .unwrap()
+                    .push((name.to_string(), data.to_vec()));
                 bail!("injected timeout of a write the server is still holding");
             }
-            let _ = self.files.lock().unwrap().insert(name.to_string(), data.to_vec());
+            let _ = self
+                .files
+                .lock()
+                .unwrap()
+                .insert(name.to_string(), data.to_vec());
             let hook = self.on_write.lock().unwrap().take();
             if let Some(hook) = hook {
                 hook(self);
@@ -1822,7 +1899,15 @@ mod tests {
         };
         let value: serde_json::Value = serde_json::to_value(&lock).unwrap();
         let obj = value.as_object().unwrap();
-        for key in ["time", "exclusive", "hostname", "username", "pid", "uid", "gid"] {
+        for key in [
+            "time",
+            "exclusive",
+            "hostname",
+            "username",
+            "pid",
+            "uid",
+            "gid",
+        ] {
             assert!(obj.contains_key(key), "missing key {key}");
         }
         assert_eq!(obj.len(), 7);
@@ -1881,11 +1966,13 @@ mod tests {
         let crypto = test_crypto(true);
 
         // Existing non-exclusive lock: shared OK, exclusive conflicts.
-        let shared_name =
-            write_lock(backend.as_ref(), &crypto, &LockData::ours(false)).unwrap();
+        let shared_name = write_lock(backend.as_ref(), &crypto, &LockData::ours(false)).unwrap();
         assert!(check_for_other_locks(backend.as_ref(), &crypto, None, false).is_ok());
         let err = check_for_other_locks(backend.as_ref(), &crypto, None, true).unwrap_err();
-        assert!(is_lock_error(&format!("{err:#}")), "unexpected error: {err:#}");
+        assert!(
+            is_lock_error(&format!("{err:#}")),
+            "unexpected error: {err:#}"
+        );
         backend.remove(&shared_name).unwrap();
 
         // Existing exclusive lock: everything conflicts.
@@ -1911,7 +1998,10 @@ mod tests {
         write_lock(backend.as_ref(), &crypto, &stale).unwrap();
         assert!(check_blocking_locks(backend.as_ref(), &crypto, false).is_ok());
         let err = check_blocking_locks(backend.as_ref(), &crypto, true).unwrap_err();
-        assert!(is_lock_error(&format!("{err:#}")), "unexpected error: {err:#}");
+        assert!(
+            is_lock_error(&format!("{err:#}")),
+            "unexpected error: {err:#}"
+        );
     }
 
     #[test]
@@ -1926,12 +2016,9 @@ mod tests {
         .unwrap();
         assert_eq!(backend.count(), 1);
         // A second exclusive acquisition must fail while the first is held.
-        let err = RepoLock::acquire_exclusive(
-            Arc::clone(&backend) as Arc<dyn LockBackend>,
-            crypto,
-        )
-        .map(|_| ())
-        .unwrap_err();
+        let err = RepoLock::acquire_exclusive(Arc::clone(&backend) as Arc<dyn LockBackend>, crypto)
+            .map(|_| ())
+            .unwrap_err();
         assert!(is_lock_error(&format!("{err:#}")));
         drop(lock);
         assert_eq!(backend.count(), 0);
@@ -2000,8 +2087,12 @@ mod tests {
         let restic = "unable to create lock in backend: repository is already locked by PID \
                       7344 on it3s-MBP-4 by it3 (UID 501, GID 20)";
         assert!(is_lock_error(restic));
-        assert!(is_lock_error("Fatal: unable to create lock in backend: circuit breaker open"));
-        assert!(!is_lock_error("rustic and restic disagree on snapshot metadata"));
+        assert!(is_lock_error(
+            "Fatal: unable to create lock in backend: circuit breaker open"
+        ));
+        assert!(!is_lock_error(
+            "rustic and restic disagree on snapshot metadata"
+        ));
     }
 
     #[test]
@@ -2022,14 +2113,27 @@ mod tests {
         // transiently be two locks, but never zero.
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let refreshed = loop {
-            let names: Vec<String> =
-                backend.list().unwrap().into_iter().map(|(n, _)| n).collect();
-            assert!(!names.is_empty(), "refresh must never leave the repo unlocked");
-            assert!(names.len() <= 2, "more than two lock files during refresh: {names:?}");
+            let names: Vec<String> = backend
+                .list()
+                .unwrap()
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect();
+            assert!(
+                !names.is_empty(),
+                "refresh must never leave the repo unlocked"
+            );
+            assert!(
+                names.len() <= 2,
+                "more than two lock files during refresh: {names:?}"
+            );
             if let Some(new) = names.iter().find(|n| **n != first) {
                 break new.clone();
             }
-            assert!(std::time::Instant::now() < deadline, "lock was never refreshed");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "lock was never refreshed"
+            );
             std::thread::sleep(Duration::from_millis(5));
         };
 
@@ -2037,16 +2141,26 @@ mod tests {
         // refreshed lock still parses as our exclusive lock.
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while backend.read(&first).unwrap().is_some() {
-            assert!(std::time::Instant::now() < deadline, "old lock file was never removed");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "old lock file was never removed"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
-        let raw = backend.read(&refreshed).unwrap().expect("refreshed lock exists");
+        let raw = backend
+            .read(&refreshed)
+            .unwrap()
+            .expect("refreshed lock exists");
         let data = parse_lock(&crypto, &raw).unwrap();
         assert!(data.exclusive);
         assert_eq!(data.pid, std::process::id() as i32);
 
         drop(lock);
-        assert_eq!(backend.count(), 0, "drop must remove the *current* (refreshed) lock");
+        assert_eq!(
+            backend.count(),
+            0,
+            "drop must remove the *current* (refreshed) lock"
+        );
     }
 
     // restic's refreshability rule scaled down: at a 20 ms refresh interval
@@ -2070,23 +2184,37 @@ mod tests {
         backend.fail_writes.store(true, Ordering::SeqCst);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while !lock.poisoned() {
-            assert!(std::time::Instant::now() < deadline, "lock never became poisoned");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "lock never became poisoned"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
 
         // Backend recovers; wait until a refresh visibly succeeded (the lock
         // file's storage id changes on every refresh).
-        let before: Vec<String> =
-            backend.list().unwrap().into_iter().map(|(n, _)| n).collect();
+        let before: Vec<String> = backend
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         backend.fail_writes.store(false, Ordering::SeqCst);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
-            let now: Vec<String> =
-                backend.list().unwrap().into_iter().map(|(n, _)| n).collect();
+            let now: Vec<String> = backend
+                .list()
+                .unwrap()
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect();
             if now != before {
                 break;
             }
-            assert!(std::time::Instant::now() < deadline, "refresh never resumed");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "refresh never resumed"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(
@@ -2134,7 +2262,11 @@ mod tests {
         let err = publish(&lock, files.as_ref(), &crypto, b"{\"kept\":false}")
             .expect_err("a write that outlasted the lock must not count as written");
         assert!(format!("{err:#}").contains("removed again"), "{err:#}");
-        assert_eq!(files.count(), 1, "only the file written under the healthy lock remains");
+        assert_eq!(
+            files.count(),
+            1,
+            "only the file written under the healthy lock remains"
+        );
         assert!(files.read(&name).unwrap().is_some());
 
         // From then on a write never reaches the backend.
@@ -2143,8 +2275,14 @@ mod tests {
         files.set_write_hook(Box::new(move |_| flag.store(true, Ordering::SeqCst)));
         let err = publish(&lock, files.as_ref(), &crypto, b"{\"late\":true}")
             .expect_err("a poisoned lock must not publish at all");
-        assert!(format!("{err:#}").contains("nothing was written"), "{err:#}");
-        assert!(!reached.load(Ordering::SeqCst), "the write must not reach the backend");
+        assert!(
+            format!("{err:#}").contains("nothing was written"),
+            "{err:#}"
+        );
+        assert!(
+            !reached.load(Ordering::SeqCst),
+            "the write must not reach the backend"
+        );
         assert_eq!(files.count(), 1);
 
         drop(lock);
@@ -2170,7 +2308,10 @@ mod tests {
             .expect_err("the write failed and the lock is lost");
         let message = format!("{err:#}");
         assert!(message.contains("removed again"), "{message}");
-        assert!(message.contains("injected failure of a write that was stored"), "{message}");
+        assert!(
+            message.contains("injected failure of a write that was stored"),
+            "{message}"
+        );
         assert_eq!(files.count(), 0, "the stored file must not stay");
         drop(lock);
 
@@ -2181,13 +2322,16 @@ mod tests {
         files.fail_removes.store(true, Ordering::SeqCst);
         let health = lock.health();
         files.set_write_hook(Box::new(move |_| health.expire_for_tests()));
-        let err = publish(&lock, files.as_ref(), &crypto, b"{\"n\":2}")
-            .expect_err("the lock is lost");
+        let err =
+            publish(&lock, files.as_ref(), &crypto, b"{\"n\":2}").expect_err("the lock is lost");
         let message = format!("{err:#}");
         let left = files.list().unwrap().remove(0).0;
         assert!(message.contains("removing it failed"), "{message}");
         assert!(message.contains("injected remove failure"), "{message}");
-        assert!(message.contains(&left), "the file left behind must be named: {message}");
+        assert!(
+            message.contains(&left),
+            "the file left behind must be named: {message}"
+        );
         assert!(!message.contains("removed again"), "{message}");
         drop(lock);
 
@@ -2196,8 +2340,13 @@ mod tests {
         let (_locks, lock) = steady_lock(&crypto);
         let files = MemLockBackend::new();
         files.fail_writes.store(true, Ordering::SeqCst);
-        let err = publish(&lock, &Synchronous(Arc::clone(&files)), &crypto, b"{\"n\":3}")
-            .expect_err("the write failed");
+        let err = publish(
+            &lock,
+            &Synchronous(Arc::clone(&files)),
+            &crypto,
+            b"{\"n\":3}",
+        )
+        .expect_err("the write failed");
         let message = format!("{err:#}");
         assert!(message.contains("injected write failure"), "{message}");
         assert!(message.starts_with("writing "), "{message}");
@@ -2238,7 +2387,11 @@ mod tests {
         let err = publish(&lock, &backend, &crypto, b"{\"n\":1}")
             .expect_err("the write failed and the lock is lost");
         let message = format!("{err:#}");
-        assert_eq!(backend.2.load(Ordering::SeqCst), 1, "no attempt under the lost lock");
+        assert_eq!(
+            backend.2.load(Ordering::SeqCst),
+            1,
+            "no attempt under the lost lock"
+        );
         assert!(message.contains("could not be refreshed"), "{message}");
         assert!(message.contains("injected write failure"), "{message}");
         assert_eq!(files.count(), 0);
@@ -2260,7 +2413,10 @@ mod tests {
         files.report_write_failure.store(true, Ordering::SeqCst);
         let published = publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}")
             .expect("the file is there, whatever the write said");
-        assert!(!published.attempt_still_open, "the one attempt is what stored it");
+        assert!(
+            !published.attempt_still_open,
+            "the one attempt is what stored it"
+        );
         let name = published.name;
         assert_eq!(files.count(), 1);
         assert!(files.read(&name).unwrap().is_some());
@@ -2292,10 +2448,13 @@ mod tests {
             }
         }
         let recovers = Recovers(recovering, Arc::clone(&attempts));
-        let published = publish(&lock, &recovers, &crypto, b"{\"n\":2}")
-            .expect("the fourth attempt succeeds");
+        let published =
+            publish(&lock, &recovers, &crypto, b"{\"n\":2}").expect("the fourth attempt succeeds");
         assert_eq!(attempts.load(Ordering::SeqCst), 4);
-        assert!(published.attempt_still_open, "the three that failed may still arrive");
+        assert!(
+            published.attempt_still_open,
+            "the three that failed may still arrive"
+        );
         let name = published.name;
         assert!(files.read(&name).unwrap().is_some());
 
@@ -2331,8 +2490,7 @@ mod tests {
         let files = MemLockBackend::new();
         files.hold_writes.store(true, Ordering::SeqCst);
         let published = std::thread::scope(|scope| {
-            let publication = scope
-                .spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}"));
+            let publication = scope.spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}"));
             let retried = retried(&files, 3);
             let (running, stored) = (!publication.is_finished(), files.count());
             files.complete_held_writes();
@@ -2343,7 +2501,10 @@ mod tests {
             outcome
         })
         .expect("the file is there, under a lock that held throughout");
-        assert!(published.attempt_still_open, "one held write stored it; the others are out");
+        assert!(
+            published.attempt_still_open,
+            "one held write stored it; the others are out"
+        );
         let name = published.name;
         assert!(files.read(&name).unwrap().is_some());
         assert!(!lock.poisoned());
@@ -2355,8 +2516,7 @@ mod tests {
         let files = MemLockBackend::new();
         files.hold_writes.store(true, Ordering::SeqCst);
         let err = std::thread::scope(|scope| {
-            let publication = scope
-                .spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}"));
+            let publication = scope.spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}"));
             let retried = retried(&files, 3);
             let running = !publication.is_finished();
             lock.health().expire_for_tests();
@@ -2367,17 +2527,27 @@ mod tests {
         })
         .expect_err("the lock was lost with the write unsettled");
         let message = format!("{err:#}");
-        assert_eq!(files.count(), 0, "nothing is stored yet, and the removal found nothing");
+        assert_eq!(
+            files.count(),
+            0,
+            "nothing is stored yet, and the removal found nothing"
+        );
         assert!(message.contains("could not be refreshed"), "{message}");
         assert!(message.contains("can still complete a write"), "{message}");
         assert!(message.contains("turns up later"), "{message}");
-        assert!(!message.contains("it is not in the repository ("), "{message}");
+        assert!(
+            !message.contains("it is not in the repository ("),
+            "{message}"
+        );
 
         // The server gets round to it: the file is published after all, under
         // the name the error gave.
         files.complete_held_writes();
         let published = files.list().unwrap().remove(0).0;
-        assert!(message.contains(&published), "the error must name the file: {message}");
+        assert!(
+            message.contains(&published),
+            "the error must name the file: {message}"
+        );
         drop(lock);
 
         // A backend whose writes are its own system calls has nothing under
@@ -2386,11 +2556,19 @@ mod tests {
         let (_locks, lock) = steady_lock(&crypto);
         let files = MemLockBackend::new();
         files.fail_writes.store(true, Ordering::SeqCst);
-        let err = publish(&lock, &Synchronous(Arc::clone(&files)), &crypto, b"{\"n\":2}")
-            .expect_err("the write failed");
+        let err = publish(
+            &lock,
+            &Synchronous(Arc::clone(&files)),
+            &crypto,
+            b"{\"n\":2}",
+        )
+        .expect_err("the write failed");
         let message = format!("{err:#}");
         assert_eq!(files.write_calls.load(Ordering::SeqCst), 2);
-        assert!(message.contains("it is not in the repository ("), "{message}");
+        assert!(
+            message.contains("it is not in the repository ("),
+            "{message}"
+        );
         assert!(!message.contains("turns up later"), "{message}");
         assert!(
             !LocalLockBackend::new("tmp", "snapshots")
@@ -2412,14 +2590,17 @@ mod tests {
         let (_locks, lock) = steady_lock(&crypto);
         let files = MemLockBackend::new();
         files.refuse_writes.store(true, Ordering::SeqCst);
-        let err = publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}")
-            .expect_err("the server refuses");
+        let err =
+            publish(&lock, files.as_ref(), &crypto, b"{\"n\":1}").expect_err("the server refuses");
         let message = format!("{err:#}");
         assert_eq!(files.write_calls.load(Ordering::SeqCst), 2);
         assert!(!lock.poisoned(), "given up under a healthy lock");
         assert!(message.starts_with("writing "), "{message}");
         assert!(message.contains("injected refusal"), "{message}");
-        assert!(message.contains("it is not in the repository ("), "{message}");
+        assert!(
+            message.contains("it is not in the repository ("),
+            "{message}"
+        );
         assert!(!message.contains("turns up later"), "{message}");
         drop(lock);
 
@@ -2430,8 +2611,7 @@ mod tests {
         let files = MemLockBackend::new();
         files.hold_writes.store(true, Ordering::SeqCst);
         let err = std::thread::scope(|scope| {
-            let publication =
-                scope.spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":2}"));
+            let publication = scope.spawn(|| publish(&lock, files.as_ref(), &crypto, b"{\"n\":2}"));
             let held = reached(|| !files.held.lock().unwrap().is_empty());
             files.refuse_writes.store(true, Ordering::SeqCst);
             let outcome = publication.join().expect("the publication panicked");
@@ -2446,7 +2626,10 @@ mod tests {
         assert!(message.contains("turns up later"), "{message}");
         files.complete_held_writes();
         let published = files.list().unwrap().remove(0).0;
-        assert!(message.contains(&published), "the error must name the file: {message}");
+        assert!(
+            message.contains(&published),
+            "the error must name the file: {message}"
+        );
         drop(lock);
 
         // The refusal can also be about the earlier write having arrived,
@@ -2477,11 +2660,18 @@ mod tests {
         let (_locks, lock) = steady_lock(&crypto);
         let files = MemLockBackend::new();
         files.hold_writes.store(true, Ordering::SeqCst);
-        let published =
-            publish(&lock, &ArrivesThenRefuses(Arc::clone(&files)), &crypto, b"{\"n\":3}")
-                .expect("the file is there");
+        let published = publish(
+            &lock,
+            &ArrivesThenRefuses(Arc::clone(&files)),
+            &crypto,
+            b"{\"n\":3}",
+        )
+        .expect("the file is there");
         assert!(files.read(&published.name).unwrap().is_some());
-        assert!(!published.attempt_still_open, "the one open attempt is what stored it");
+        assert!(
+            !published.attempt_still_open,
+            "the one open attempt is what stored it"
+        );
         drop(lock);
 
         // Failures that are no refusal go on for as long as the lock holds,
@@ -2518,7 +2708,10 @@ mod tests {
         let err = lock
             .write_unpacked_while_held(files.as_ref(), &crypto, b"{\"n\":4}", &retries)
             .expect_err("stopped");
-        assert!(format!("{err:#}").contains("nothing was written"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("nothing was written"),
+            "{err:#}"
+        );
         assert_eq!(files.write_calls.load(Ordering::SeqCst), 0);
         drop(lock);
     }
@@ -2537,15 +2730,26 @@ mod tests {
             RusticError::with_source(ErrorKind::Backend, "S3 backend: write failed", error)
         };
         assert!(server_refused(&*s3(answer(PermissionDenied))));
-        assert!(server_refused(&*s3(answer(Unexpected))), "a 400, or a full disk");
+        assert!(
+            server_refused(&*s3(answer(Unexpected))),
+            "a 400, or a full disk"
+        );
         assert!(!server_refused(&*s3(answer(Unexpected).set_temporary())));
         assert!(!server_refused(&*s3(answer(RateLimited).set_temporary())));
-        assert!(!server_refused(&*s3(answer(Unexpected).set_persistent())), "retried in vain");
-        assert!(!server_refused(&*RusticError::new(ErrorKind::Backend, "no source")));
+        assert!(
+            !server_refused(&*s3(answer(Unexpected).set_persistent())),
+            "retried in vain"
+        );
+        assert!(!server_refused(&*RusticError::new(
+            ErrorKind::Backend,
+            "no source"
+        )));
 
         let s3 = |error: opendal::Error| anyhow::Error::new(error).context("writing S3 x");
         assert!(server_refused(as_std_error(&s3(answer(PermissionDenied)))));
-        assert!(!server_refused(as_std_error(&s3(answer(Unexpected).set_temporary()))));
+        assert!(!server_refused(as_std_error(&s3(
+            answer(Unexpected).set_temporary()
+        ))));
         assert!(!server_refused(as_std_error(&anyhow!("no source"))));
     }
 
@@ -2644,14 +2848,20 @@ mod tests {
                 hook();
             }
             if dropped || self.report_write_failure.load(Ordering::SeqCst) {
-                return Err(RusticError::new(ErrorKind::Backend, "injected write failure"));
+                return Err(RusticError::new(
+                    ErrorKind::Backend,
+                    "injected write failure",
+                ));
             }
             Ok(())
         }
 
         fn remove(&self, tpe: FileType, id: &Id, _cacheable: bool) -> RusticResult<()> {
             if self.fail_removes.load(Ordering::SeqCst) {
-                return Err(RusticError::new(ErrorKind::Backend, "injected remove failure"));
+                return Err(RusticError::new(
+                    ErrorKind::Backend,
+                    "injected remove failure",
+                ));
             }
             let _ = self.files.lock().unwrap().remove(&file_key(tpe, id));
             Ok(())
@@ -2686,10 +2896,20 @@ mod tests {
             let data = Arc::new(MemDataBackend::default());
             let retries = Arc::new(WriteRetries::default());
             let over = RepositoryBackends::new(Arc::clone(&data) as Arc<dyn WriteBackend>, None);
-            let (backends, gate) =
-                gate_writes(&over, &over, Arc::clone(&retries), failed_write_can_land_later);
+            let (backends, gate) = gate_writes(
+                &over,
+                &over,
+                Arc::clone(&retries),
+                failed_write_can_land_later,
+            );
             gate.arm(&lock);
-            Self { lock, data, retries, gate, backend: backends.repository() }
+            Self {
+                lock,
+                data,
+                retries,
+                gate,
+                backend: backends.repository(),
+            }
         }
 
         fn write_calls(&self) -> usize {
@@ -2701,11 +2921,16 @@ mod tests {
         }
 
         fn write(&self, tpe: FileType, n: u8) -> RusticResult<()> {
-            self.backend.write_bytes(tpe, &Self::id(n), false, vec![n].into())
+            self.backend
+                .write_bytes(tpe, &Self::id(n), false, vec![n].into())
         }
 
         fn stored(&self, tpe: FileType, n: u8) -> bool {
-            self.data.files.lock().unwrap().contains_key(&file_key(tpe, &Self::id(n)))
+            self.data
+                .files
+                .lock()
+                .unwrap()
+                .contains_key(&file_key(tpe, &Self::id(n)))
         }
 
         // The lock is lost while the next write is under way.
@@ -2728,8 +2953,12 @@ mod tests {
         let (backends, _gate) =
             gate_writes(&over(&retrying), &over(&once), Arc::default(), |_| true);
         let backend = backends.repository();
-        backend.write_bytes(FileType::Pack, &Gated::id(1), false, vec![1].into()).unwrap();
-        backend.write_bytes(FileType::Index, &Gated::id(2), false, vec![2].into()).unwrap();
+        backend
+            .write_bytes(FileType::Pack, &Gated::id(1), false, vec![1].into())
+            .unwrap();
+        backend
+            .write_bytes(FileType::Index, &Gated::id(2), false, vec![2].into())
+            .unwrap();
         let files = |data: &MemDataBackend| -> Vec<(String, Id)> {
             data.files.lock().unwrap().keys().cloned().collect()
         };
@@ -2748,12 +2977,7 @@ mod tests {
         // Unarmed: writes go through.
         let data = Arc::new(MemDataBackend::default());
         let over = RepositoryBackends::new(Arc::clone(&data) as Arc<dyn WriteBackend>, None);
-        let (backends, _gate) = gate_writes(
-            &over,
-            &over,
-            Arc::default(),
-            |_| false,
-        );
+        let (backends, _gate) = gate_writes(&over, &over, Arc::default(), |_| false);
         backends
             .repository()
             .write_bytes(FileType::Pack, &Gated::id(9), false, vec![9].into())
@@ -2763,21 +2987,37 @@ mod tests {
         // Armed with a healthy lock: writes go through, and the rest of the
         // backend is the inner one.
         let gated = Gated::new();
-        gated.write(FileType::Pack, 1).expect("a healthy lock lets writes through");
-        gated.write(FileType::Index, 2).expect("a healthy lock lets writes through");
+        gated
+            .write(FileType::Pack, 1)
+            .expect("a healthy lock lets writes through");
+        gated
+            .write(FileType::Index, 2)
+            .expect("a healthy lock lets writes through");
         assert!(gated.stored(FileType::Pack, 1) && gated.stored(FileType::Index, 2));
         assert_eq!(
-            gated.backend.read_full(FileType::Index, &Gated::id(2)).unwrap().as_ref(),
+            gated
+                .backend
+                .read_full(FileType::Index, &Gated::id(2))
+                .unwrap()
+                .as_ref(),
             [2]
         );
         assert_eq!(gated.backend.list(FileType::Pack).unwrap(), [Gated::id(1)]);
 
         // The lock is lost while an index write is under way.
         gated.lose_the_lock_during_the_next_write();
-        let err = gated.write(FileType::Index, 3).expect_err("the write outlasted the lock");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("the write outlasted the lock");
         assert!(format!("{err}").contains("removed again"), "{err}");
-        assert!(format!("{err}").contains(Gated::id(3).to_hex().as_str()), "{err}");
-        assert!(!gated.stored(FileType::Index, 3), "an index written past the lock must not stay");
+        assert!(
+            format!("{err}").contains(Gated::id(3).to_hex().as_str()),
+            "{err}"
+        );
+        assert!(
+            !gated.stored(FileType::Index, 3),
+            "an index written past the lock must not stay"
+        );
         assert!(gated.gate.unconfirmed_removals().is_empty());
 
         // And afterwards a write never reaches the backend.
@@ -2785,9 +3025,17 @@ mod tests {
         let flag = Arc::clone(&reached);
         *gated.data.on_write.lock().unwrap() =
             Some(Box::new(move || flag.store(true, Ordering::SeqCst)));
-        let err = gated.write(FileType::Index, 4).expect_err("the lock is lost");
-        assert!(format!("{err}").contains("nothing more is written"), "{err}");
-        assert!(!reached.load(Ordering::SeqCst), "the write must not reach the backend");
+        let err = gated
+            .write(FileType::Index, 4)
+            .expect_err("the lock is lost");
+        assert!(
+            format!("{err}").contains("nothing more is written"),
+            "{err}"
+        );
+        assert!(
+            !reached.load(Ordering::SeqCst),
+            "the write must not reach the backend"
+        );
         assert!(!gated.stored(FileType::Index, 4));
         assert!(gated.stored(FileType::Pack, 1) && gated.stored(FileType::Index, 2));
     }
@@ -2804,9 +3052,14 @@ mod tests {
 
         // Stored, reported as failed: removed like a write that succeeded.
         let gated = Gated::new();
-        gated.data.report_write_failure.store(true, Ordering::SeqCst);
+        gated
+            .data
+            .report_write_failure
+            .store(true, Ordering::SeqCst);
         gated.lose_the_lock_during_the_next_write();
-        let err = gated.write(FileType::Index, 3).expect_err("failed, and the lock is lost");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("failed, and the lock is lost");
         assert!(format!("{err}").contains("removed again"), "{err}");
         assert!(format!("{err}").contains("injected write failure"), "{err}");
         assert!(!gated.stored(FileType::Index, 3));
@@ -2816,11 +3069,16 @@ mod tests {
         let gated = Gated::new();
         gated.data.fail_removes.store(true, Ordering::SeqCst);
         gated.lose_the_lock_during_the_next_write();
-        let err = gated.write(FileType::Index, 3).expect_err("the lock is lost");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("the lock is lost");
         assert!(format!("{err}").contains("removing it failed"), "{err}");
         assert!(format!("{err}").contains(&index_3), "{err}");
         assert!(gated.stored(FileType::Index, 3));
-        assert_eq!(gated.gate.unconfirmed_removals(), std::slice::from_ref(&index_3));
+        assert_eq!(
+            gated.gate.unconfirmed_removals(),
+            std::slice::from_ref(&index_3)
+        );
 
         // Never stored, and the removal fails: nothing is there, so nothing
         // is left behind.
@@ -2828,7 +3086,9 @@ mod tests {
         gated.data.drop_writes.store(true, Ordering::SeqCst);
         gated.data.fail_removes.store(true, Ordering::SeqCst);
         gated.lose_the_lock_during_the_next_write();
-        let err = gated.write(FileType::Index, 3).expect_err("failed, and the lock is lost");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("failed, and the lock is lost");
         assert!(format!("{err}").contains("removed again"), "{err}");
         assert!(gated.gate.unconfirmed_removals().is_empty());
 
@@ -2836,7 +3096,9 @@ mod tests {
         let gated = Gated::new();
         gated.data.fail_removes.store(true, Ordering::SeqCst);
         gated.lose_the_lock_during_the_next_write();
-        let _ = gated.write(FileType::Pack, 5).expect_err("the lock is lost");
+        let _ = gated
+            .write(FileType::Pack, 5)
+            .expect_err("the lock is lost");
         assert!(gated.gate.unconfirmed_removals().is_empty());
     }
 
@@ -2854,26 +3116,42 @@ mod tests {
         let gated = Gated::remote();
         gated.data.drop_writes.store(true, Ordering::SeqCst);
         let data = Arc::clone(&gated.data);
-        *gated.data.on_write.lock().unwrap() =
-            Some(Box::new(move || data.drop_writes.store(false, Ordering::SeqCst)));
-        gated.write(FileType::Index, 3).expect("the second attempt stores it");
+        *gated.data.on_write.lock().unwrap() = Some(Box::new(move || {
+            data.drop_writes.store(false, Ordering::SeqCst)
+        }));
+        gated
+            .write(FileType::Index, 3)
+            .expect("the second attempt stores it");
         assert_eq!(gated.write_calls(), 2);
         assert!(gated.stored(FileType::Index, 3));
         assert!(gated.gate.unconfirmed_removals().is_empty());
-        assert!(gated.gate.attempt_still_open(), "the first attempt may still arrive");
+        assert!(
+            gated.gate.attempt_still_open(),
+            "the first attempt may still arrive"
+        );
 
         // Stored, reported as failed: found, not written again.
         let gated = Gated::remote();
-        gated.data.report_write_failure.store(true, Ordering::SeqCst);
-        gated.write(FileType::Index, 3).expect("the index is there, whatever the write said");
+        gated
+            .data
+            .report_write_failure
+            .store(true, Ordering::SeqCst);
+        gated
+            .write(FileType::Index, 3)
+            .expect("the index is there, whatever the write said");
         assert_eq!(gated.write_calls(), 1);
         assert!(gated.stored(FileType::Index, 3));
-        assert!(!gated.gate.attempt_still_open(), "the one attempt is what stored it");
+        assert!(
+            !gated.gate.attempt_still_open(),
+            "the one attempt is what stored it"
+        );
 
         // Refused: nothing is under way, and the failure is passed on.
         let gated = Gated::remote();
         gated.data.refuse_writes.store(true, Ordering::SeqCst);
-        let err = gated.write(FileType::Index, 3).expect_err("the server refuses");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("the server refuses");
         assert!(format!("{err}").contains(REFUSAL), "{err}");
         assert_eq!(gated.write_calls(), 1);
         assert!(gated.gate.unconfirmed_removals().is_empty());
@@ -2884,12 +3162,18 @@ mod tests {
         let gated = Gated::remote();
         gated.data.drop_writes.store(true, Ordering::SeqCst);
         let data = Arc::clone(&gated.data);
-        *gated.data.on_write.lock().unwrap() =
-            Some(Box::new(move || data.refuse_writes.store(true, Ordering::SeqCst)));
-        let err = gated.write(FileType::Index, 3).expect_err("the server refuses");
+        *gated.data.on_write.lock().unwrap() = Some(Box::new(move || {
+            data.refuse_writes.store(true, Ordering::SeqCst)
+        }));
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("the server refuses");
         assert!(format!("{err}").contains(REFUSAL), "{err}");
         assert_eq!(gated.write_calls(), 2);
-        assert_eq!(gated.gate.unconfirmed_removals(), std::slice::from_ref(&index_3));
+        assert_eq!(
+            gated.gate.unconfirmed_removals(),
+            std::slice::from_ref(&index_3)
+        );
 
         // Failures that are no refusal go on for as long as the lock holds,
         // until whoever watches stops them.
@@ -2908,7 +3192,10 @@ mod tests {
         })
         .expect_err("stopped");
         assert!(format!("{err}").contains("injected write failure"), "{err}");
-        assert_eq!(gated.gate.unconfirmed_removals(), std::slice::from_ref(&index_3));
+        assert_eq!(
+            gated.gate.unconfirmed_removals(),
+            std::slice::from_ref(&index_3)
+        );
         assert!(gated.retries.waiting_on().is_none());
         // And once stopped, nothing more is written.
         let before = gated.write_calls();
@@ -2947,9 +3234,17 @@ mod tests {
                 .insert(file_key(FileType::Index, &Gated::id(3)), vec![0xff]);
         }));
         gated.write(FileType::Index, 3).expect("written again");
-        assert_eq!(gated.write_calls(), 2, "what was there did not count as stored");
         assert_eq!(
-            gated.backend.read_full(FileType::Index, &Gated::id(3)).unwrap().as_ref(),
+            gated.write_calls(),
+            2,
+            "what was there did not count as stored"
+        );
+        assert_eq!(
+            gated
+                .backend
+                .read_full(FileType::Index, &Gated::id(3))
+                .unwrap()
+                .as_ref(),
             [3]
         );
 
@@ -2958,17 +3253,31 @@ mod tests {
         let gated = Gated::remote();
         gated.data.drop_writes.store(true, Ordering::SeqCst);
         gated.lose_the_lock_during_the_next_write();
-        let err = gated.write(FileType::Index, 3).expect_err("failed, and the lock is lost");
-        assert!(format!("{err}").contains("can still complete a write"), "{err}");
+        let err = gated
+            .write(FileType::Index, 3)
+            .expect_err("failed, and the lock is lost");
+        assert!(
+            format!("{err}").contains("can still complete a write"),
+            "{err}"
+        );
         assert!(!format!("{err}").contains("removed again"), "{err}");
-        assert_eq!(gated.write_calls(), 1, "nothing is written under a lost lock");
-        assert_eq!(gated.gate.unconfirmed_removals(), std::slice::from_ref(&index_3));
+        assert_eq!(
+            gated.write_calls(),
+            1,
+            "nothing is written under a lost lock"
+        );
+        assert_eq!(
+            gated.gate.unconfirmed_removals(),
+            std::slice::from_ref(&index_3)
+        );
 
         // A pack that turns up late is waste the next prune collects: its
         // failure is passed on at once, and nothing is reported.
         let gated = Gated::remote();
         gated.data.drop_writes.store(true, Ordering::SeqCst);
-        let _ = gated.write(FileType::Pack, 5).expect_err("the write failed");
+        let _ = gated
+            .write(FileType::Pack, 5)
+            .expect_err("the write failed");
         assert_eq!(gated.write_calls(), 1);
         assert!(gated.gate.unconfirmed_removals().is_empty());
 
@@ -2976,7 +3285,9 @@ mod tests {
         // is passed on at once as well.
         let gated = Gated::new();
         gated.data.drop_writes.store(true, Ordering::SeqCst);
-        let _ = gated.write(FileType::Index, 3).expect_err("the write failed");
+        let _ = gated
+            .write(FileType::Index, 3)
+            .expect_err("the write failed");
         assert_eq!(gated.write_calls(), 1);
         assert!(gated.gate.unconfirmed_removals().is_empty());
     }
@@ -3011,14 +3322,19 @@ mod tests {
             release_tx.send(()).expect("release the write");
             let written = writer.join();
             let closer = closer.join();
-            assert!(!closed_early, "close returned while a write was still under way");
+            assert!(
+                !closed_early,
+                "close returned while a write was still under way"
+            );
             written.unwrap().expect("the write under way completes");
             closer.unwrap();
         });
         assert!(closed.load(Ordering::SeqCst));
         assert!(gated.stored(FileType::Pack, 1));
 
-        let err = gated.write(FileType::Index, 2).expect_err("the gate is closed");
+        let err = gated
+            .write(FileType::Index, 2)
+            .expect_err("the gate is closed");
         assert!(format!("{err}").contains("is over"), "{err}");
         assert!(!gated.stored(FileType::Index, 2));
 
@@ -3046,15 +3362,32 @@ mod tests {
 
         backend.fail_writes.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(300));
-        let before: Vec<String> =
-            backend.list().unwrap().into_iter().map(|(n, _)| n).collect();
+        let before: Vec<String> = backend
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         backend.fail_writes.store(false, Ordering::SeqCst);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while backend.list().unwrap().into_iter().map(|(n, _)| n).collect::<Vec<_>>() == before {
-            assert!(std::time::Instant::now() < deadline, "refresh never resumed");
+        while backend
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
+            == before
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "refresh never resumed"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(health.poisoned(), "the refresher must latch the outage it outlived");
+        assert!(
+            health.poisoned(),
+            "the refresher must latch the outage it outlived"
+        );
         assert!(lock.poisoned());
 
         drop(lock);
@@ -3083,13 +3416,15 @@ mod tests {
         )
         .map(|_| ())
         .unwrap_err();
-        assert!(is_lock_error(&format!("{err:#}")), "unexpected error: {err:#}");
+        assert!(
+            is_lock_error(&format!("{err:#}")),
+            "unexpected error: {err:#}"
+        );
 
         // Only the competitor's lock remains — ours was backed off.
         let remaining = backend.list().unwrap();
         assert_eq!(remaining.len(), 1);
-        let data =
-            parse_lock(&crypto, &backend.read(&remaining[0].0).unwrap().unwrap()).unwrap();
+        let data = parse_lock(&crypto, &backend.read(&remaining[0].0).unwrap().unwrap()).unwrap();
         assert_eq!(data.pid, 1);
     }
 
@@ -3120,9 +3455,15 @@ mod tests {
             });
 
             let winners = results.iter().filter(|r| r.is_ok()).count();
-            assert!(winners <= 1, "round {round}: two holders of an exclusive lock");
+            assert!(
+                winners <= 1,
+                "round {round}: two holders of an exclusive lock"
+            );
             for failed in results.iter().filter_map(|r| r.as_ref().err()) {
-                assert!(is_lock_error(&format!("{failed:#}")), "round {round}: {failed:#}");
+                assert!(
+                    is_lock_error(&format!("{failed:#}")),
+                    "round {round}: {failed:#}"
+                );
             }
             assert_eq!(
                 backend.count(),
@@ -3130,7 +3471,11 @@ mod tests {
                 "round {round}: losers must remove their own lock files"
             );
             drop(results);
-            assert_eq!(backend.count(), 0, "round {round}: lock file left after release");
+            assert_eq!(
+                backend.count(),
+                0,
+                "round {round}: lock file left after release"
+            );
         }
     }
 
@@ -3158,7 +3503,11 @@ mod tests {
             crypto.clone(),
         )
         .unwrap();
-        assert_eq!(disposition(), libc::SIG_IGN, "SIGHUP must be ignored while holding a lock");
+        assert_eq!(
+            disposition(),
+            libc::SIG_IGN,
+            "SIGHUP must be ignored while holding a lock"
+        );
 
         // restic's same-host staleness probe (`restic unlock`) delivers a real
         // SIGHUP to the holder PID — the process must survive it.
@@ -3193,7 +3542,11 @@ mod tests {
         unsafe {
             let _ = libc::signal(libc::SIGHUP, libc::SIG_DFL);
         }
-        assert_eq!(after, libc::SIG_IGN, "an inherited ignore outlives the lock");
+        assert_eq!(
+            after,
+            libc::SIG_IGN,
+            "an inherited ignore outlives the lock"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -3262,7 +3615,9 @@ mod tests {
                         if h.is_empty() {
                             break;
                         }
-                        let Some((k, v)) = h.split_once(':') else { continue };
+                        let Some((k, v)) = h.split_once(':') else {
+                            continue;
+                        };
                         let v = v.trim();
                         match k.to_ascii_lowercase().as_str() {
                             "content-length" => len = v.parse().unwrap_or(0),
@@ -3289,14 +3644,15 @@ mod tests {
                     // One directory's worth of files: whichever one a test
                     // talks to (`locks/`, or `index/` for rustic_core's
                     // backend).
-                    let (status, resp): (u16, Vec<u8>) = if let Some((_dir, name)) =
-                        path.strip_prefix("/repo/").and_then(|rest| rest.split_once('/'))
+                    let (status, resp): (u16, Vec<u8>) = if let Some((_dir, name)) = path
+                        .strip_prefix("/repo/")
+                        .and_then(|rest| rest.split_once('/'))
                     {
                         match (method.as_str(), name) {
                             ("GET", "") => {
                                 let files = files.lock().unwrap();
-                                let v2 = accept.as_deref()
-                                    == Some("application/vnd.x.restic.rest.v2");
+                                let v2 =
+                                    accept.as_deref() == Some("application/vnd.x.restic.rest.v2");
                                 let json = if v2 && !v1_list {
                                     serde_json::Value::Array(
                                         files
@@ -3382,7 +3738,12 @@ mod tests {
                     }
                 });
             }
-            Self { base_url: format!("http://127.0.0.1:{port}/repo/"), auths, accepts, hold_posts }
+            Self {
+                base_url: format!("http://127.0.0.1:{port}/repo/"),
+                auths,
+                accepts,
+                hold_posts,
+            }
         }
 
         fn hold_posts(&self, held: bool) {
@@ -3435,24 +3796,37 @@ mod tests {
         let timeout = impatient
             .write("cccc", b"late")
             .expect_err("the client times out waiting for the server");
-        assert!(impatient.failed_write_can_land_later(&timeout), "{timeout:#}");
+        assert!(
+            impatient.failed_write_can_land_later(&timeout),
+            "{timeout:#}"
+        );
         // The server has the whole POST, and is holding it.
         mock.wait_for_a_held_post();
-        backend.remove("cccc").expect("removing what is not there yet succeeds");
+        backend
+            .remove("cccc")
+            .expect("removing what is not there yet succeeds");
         assert_eq!(backend.read("cccc").unwrap(), None, "not published yet");
 
         mock.hold_posts(false);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while backend.read("cccc").unwrap().is_none() {
-            assert!(std::time::Instant::now() < deadline, "the held write never landed");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the held write never landed"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(backend.read("cccc").unwrap(), Some(b"late".to_vec()));
 
         // The server's own no is another matter: nothing of that request is
         // under way.
-        let refusal = backend.write("cccc", b"late").expect_err("the file is there");
-        assert!(!backend.failed_write_can_land_later(&refusal), "{refusal:#}");
+        let refusal = backend
+            .write("cccc", b"late")
+            .expect_err("the file is there");
+        assert!(
+            !backend.failed_write_can_land_later(&refusal),
+            "{refusal:#}"
+        );
     }
 
     // rustic_backend's REST backend retries a request by itself and reports
@@ -3473,7 +3847,10 @@ mod tests {
         let backend = |mock: &RestMock, retries: usize| {
             crate::repo::build_backends_with_policy(
                 &profile(mock),
-                crate::repo::RequestPolicy { retries, read_timeout: Duration::from_secs(1) },
+                crate::repo::RequestPolicy {
+                    retries,
+                    read_timeout: Duration::from_secs(1),
+                },
             )
             .expect("the REST backend")
             .repository()
@@ -3488,18 +3865,30 @@ mod tests {
         let err = retrying
             .write_bytes(FileType::Index, &id, false, vec![7].into())
             .expect_err("the retry is refused");
-        assert!(server_refused(&*err), "the error is the refusal of the second attempt: {err}");
+        assert!(
+            server_refused(&*err),
+            "the error is the refusal of the second attempt: {err}"
+        );
         mock.wait_for_a_held_post();
-        assert!(retrying.read_full(FileType::Index, &id).is_err(), "not stored yet");
+        assert!(
+            retrying.read_full(FileType::Index, &id).is_err(),
+            "not stored yet"
+        );
 
         // The server gets on with the first one.
         mock.hold_posts(false);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while retrying.read_full(FileType::Index, &id).is_err() {
-            assert!(std::time::Instant::now() < deadline, "the held write never landed");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the held write never landed"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(retrying.read_full(FileType::Index, &id).unwrap().as_ref(), [7]);
+        assert_eq!(
+            retrying.read_full(FileType::Index, &id).unwrap().as_ref(),
+            [7]
+        );
 
         // Without retries the held POST is the only one, and what comes back
         // is its timeout.
@@ -3510,9 +3899,16 @@ mod tests {
             .write_bytes(FileType::Index, &id, false, vec![7].into())
             .expect_err("no answer in time");
         assert!(!server_refused(&*err), "{err}");
-        assert!(crate::repo::data_write_can_land_later(&profile(&mock))(&err), "{err}");
+        assert!(
+            crate::repo::data_write_can_land_later(&profile(&mock))(&err),
+            "{err}"
+        );
         mock.wait_for_a_held_post();
-        assert_eq!(mock.hold_posts.0.lock().unwrap().waiting, 1, "not sent again");
+        assert_eq!(
+            mock.hold_posts.0.lock().unwrap().waiting,
+            1,
+            "not sent again"
+        );
         mock.hold_posts(false);
     }
 
@@ -3532,7 +3928,11 @@ mod tests {
             "v2 list must carry real sizes"
         );
         assert_eq!(backend.read("aaaa").unwrap(), Some(b"data-1".to_vec()));
-        assert_eq!(backend.read("missing").unwrap(), None, "404 read maps to None");
+        assert_eq!(
+            backend.read("missing").unwrap(),
+            None,
+            "404 read maps to None"
+        );
         backend.remove("aaaa").unwrap();
         backend.remove("aaaa").unwrap(); // removing a missing lock is not an error
         assert_eq!(backend.list().unwrap(), vec![("bbbb".to_string(), 8)]);
@@ -3541,7 +3941,9 @@ mod tests {
         let auths = mock.auths.lock().unwrap();
         assert!(!auths.is_empty());
         assert!(
-            auths.iter().all(|a| a.as_deref() == Some("Basic YW5kcmV3Omh1bnRlcjI=")),
+            auths
+                .iter()
+                .all(|a| a.as_deref() == Some("Basic YW5kcmV3Omh1bnRlcjI=")),
             "unexpected auth headers: {auths:?}"
         );
         assert!(
@@ -3561,10 +3963,16 @@ mod tests {
         backend.write("cccc", b"x").unwrap();
         // v1 answers with names only — size is unknown, reported as u64::MAX
         // so the entry is still read instead of skipped as a 0-byte upload.
-        assert_eq!(backend.list().unwrap(), vec![("cccc".to_string(), u64::MAX)]);
+        assert_eq!(
+            backend.list().unwrap(),
+            vec![("cccc".to_string(), u64::MAX)]
+        );
 
         let auths = mock.auths.lock().unwrap();
-        assert!(auths.iter().all(Option::is_none), "no user configured, no auth header");
+        assert!(
+            auths.iter().all(Option::is_none),
+            "no user configured, no auth header"
+        );
     }
 
     #[test]
@@ -3613,14 +4021,19 @@ mod tests {
         assert!(backend.list().unwrap().is_empty());
 
         // Full protocol over S3: acquire, conflict, release.
-        let lock =
-            RepoLock::acquire_exclusive(Arc::clone(&backend), crypto.clone()).unwrap();
+        let lock = RepoLock::acquire_exclusive(Arc::clone(&backend), crypto.clone()).unwrap();
         let err = RepoLock::acquire_exclusive(Arc::clone(&backend), crypto.clone())
             .map(|_| ())
             .unwrap_err();
-        assert!(is_lock_error(&format!("{err:#}")), "unexpected error: {err:#}");
+        assert!(
+            is_lock_error(&format!("{err:#}")),
+            "unexpected error: {err:#}"
+        );
         drop(lock);
-        assert!(backend.list().unwrap().is_empty(), "release must remove the S3 lock");
+        assert!(
+            backend.list().unwrap().is_empty(),
+            "release must remove the S3 lock"
+        );
 
         // Stale-lock removal over S3.
         write_stale_lock_for_tests(backend.as_ref(), &crypto);

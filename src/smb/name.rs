@@ -298,7 +298,12 @@ mod tests {
 
     #[test]
     fn names_without_escapes_are_untouched() {
-        for name in ["plain.txt", "with space.txt", "\u{65e5}\u{672c}\u{8a9e}", ""] {
+        for name in [
+            "plain.txt",
+            "with space.txt",
+            "\u{65e5}\u{672c}\u{8a9e}",
+            "",
+        ] {
             assert_eq!(decode(name).unwrap(), name);
             assert_eq!(from_repo(name), name);
             assert_eq!(to_repo(name), name);

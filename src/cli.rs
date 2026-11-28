@@ -203,10 +203,18 @@ Environment:
 /// A headless subcommand — automation entry points that never start the TUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
-    Env { profile: String, json: bool },
-    Profiles { json: bool },
+    Env {
+        profile: String,
+        json: bool,
+    },
+    Profiles {
+        json: bool,
+    },
     /// The two snapshots as given: full ids or prefixes, resolved later.
-    Merge { profile: String, snapshots: [String; 2] },
+    Merge {
+        profile: String,
+        snapshots: [String; 2],
+    },
 }
 
 /// A developer harness, reached as `wrustic dev <name>`. Kept out of
@@ -481,17 +489,17 @@ mod tests {
     #[test]
     fn tun_ip_rejects_addresses_the_local_stack_reserves() {
         for bad in [
-            "127.0.0.1",         // loopback
-            "224.0.0.1",         // multicast
-            "239.255.255.255",   // last multicast address
-            "0.0.0.0",           // unspecified
-            "0.0.0.1",           // 0.0.0.0/8, "this network"
-            "0.255.255.255",     // last of 0.0.0.0/8
-            "240.0.0.0",         // first of class E
-            "240.0.0.1",         // class E
-            "255.255.255.255",   // broadcast, and +1 overflows too
-            "255.255.255.254",   // class E, and the adapter address would be broadcast
-            "223.255.255.255",   // usable itself, but the adapter address would be multicast
+            "127.0.0.1",       // loopback
+            "224.0.0.1",       // multicast
+            "239.255.255.255", // last multicast address
+            "0.0.0.0",         // unspecified
+            "0.0.0.1",         // 0.0.0.0/8, "this network"
+            "0.255.255.255",   // last of 0.0.0.0/8
+            "240.0.0.0",       // first of class E
+            "240.0.0.1",       // class E
+            "255.255.255.255", // broadcast, and +1 overflows too
+            "255.255.255.254", // class E, and the adapter address would be broadcast
+            "223.255.255.255", // usable itself, but the adapter address would be multicast
         ] {
             assert!(
                 parse_tun_ip(bad, "--smb-tun-ip").is_err(),
