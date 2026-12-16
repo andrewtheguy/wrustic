@@ -1836,7 +1836,9 @@ fn root_misfit<B: AsRef<[u8]>>(
         }
         let relative: Vec<&str> = relative.iter().map(String::as_str).collect();
         let absolute = laid_out_at(*tree, paths, &read_tree)?;
-        let relative = laid_out_at(*tree, &relative, &read_tree)?;
+        // A source that is `root` itself is relative to it as `/`, which every
+        // tree holds: one laid out at its absolute paths counts as that only.
+        let relative = !absolute && laid_out_at(*tree, &relative, &read_tree)?;
         if !(absolute || relative) {
             return Ok(Some(format!(
                 "the snapshot of {} holds its files neither at their absolute paths nor \
@@ -2819,6 +2821,9 @@ mod tests {
             (10, vec![raw_dir("a.utm", 3), raw_dir("c.utm", 3)]),
             // A relative backup of `a.utm` with something beside it.
             (11, vec![raw_dir("a.utm", 3), raw_dir("other", 3)]),
+            // `restic backup /srv/vms`: the root itself, at its absolute path.
+            (12, vec![raw_dir("srv", 13)]),
+            (13, vec![raw_dir("vms", 10)]),
         ]);
         let misfit = |root: &str, sources: &[(u8, &[&str])]| {
             let sources: Vec<(TreeId, Vec<&str>)> = sources
@@ -2845,6 +2850,12 @@ mod tests {
             misfit("/srv/vms", &[(1, &[a]), (7, &[b])])
                 .is_some_and(|m| m.contains("others relative")),
             "a mix would put files in two places"
+        );
+        assert_eq!(misfit("/srv/vms", &[(12, &["/srv/vms"]), (7, &[b])]), None);
+        assert!(
+            misfit("/srv/vms", &[(12, &["/srv/vms"]), (2, &[b])])
+                .is_some_and(|m| m.contains("others relative")),
+            "the root at its absolute path is not also a relative backup of it"
         );
         assert!(
             misfit("/srv/other", &[(1, &[a]), (2, &[b])])

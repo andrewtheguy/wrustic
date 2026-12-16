@@ -342,7 +342,8 @@ By default the merged snapshot carries every source's paths (nested ones
 folded into their ancestor) and all of their tags. Three options change that:
 
 - `--path <PATH>` records the absolute `<PATH>` as its only path, as a backup
-  of `<PATH>` would. Merging `cd /srv/vms && restic backup a.utm` with the same
+  of `<PATH>` would. It must be spelled as restic records a path — no trailing
+  or doubled separator, `.` or `..` — or it would not match a later backup's. Merging `cd /srv/vms && restic backup a.utm` with the same
   for `b.utm` then gives a snapshot listed as `/srv/vms`, holding `/a.utm` and
   `/b.utm` — what `cd /srv/vms && restic backup .` stores, so a later backup of
   `.` there takes it for its parent, and `restic restore <id> --include /a.utm`

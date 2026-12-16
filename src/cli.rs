@@ -379,6 +379,12 @@ requires compiling with `--features smb-tun`"
                 let value = args
                     .next()
                     .ok_or_else(|| anyhow::anyhow!("{arg} requires a tag"))?;
+                // Most likely a forgotten value before another option.
+                if value.starts_with('-') {
+                    bail!(
+                        "{arg} requires a tag, got `{value}`; write `{arg}={value}` for that tag"
+                    );
+                }
                 let tags = parse_tags(&value, arg.as_str())?;
                 if arg == "--tag" {
                     merge_options.add_tags.extend(tags);
@@ -481,6 +487,11 @@ fn parse_tags(value: &str, flag: &str) -> Result<Vec<String>> {
 /// A `--path` for `merge`: restic's form of a backed-up path, absolute — `/`
 /// first on Unix, a volume or share on Windows. Whether the sources fit under
 /// it is settled by the merge, which reads their trees.
+///
+/// It is recorded as given, and a later `restic backup` finds the merged
+/// snapshot as its parent only if the path is spelled as restic records one
+/// (cleaned): so a spelling restic would not record is refused rather than
+/// rewritten.
 fn parse_merge_path(value: String, flag: &str) -> Result<String> {
     let windows_volume = value.as_bytes().get(1) == Some(&b':')
         && value.as_bytes()[0].is_ascii_alphabetic()
@@ -488,7 +499,36 @@ fn parse_merge_path(value: String, flag: &str) -> Result<String> {
     if !(value.starts_with('/') || value.starts_with(r"\\") || windows_volume) {
         bail!("{flag} requires an absolute path, got `{value}`");
     }
+    if !is_clean_path(&value) {
+        bail!(
+            "{flag} requires the path as restic records it — no trailing or doubled \
+             separator, no `.` or `..`, and `\\` between the parts of a Windows path — \
+             got `{value}`"
+        );
+    }
     Ok(value)
+}
+
+/// Whether an absolute path, as [`parse_merge_path`] admits one, is spelled as
+/// restic records it: `/`, `C:\` and a share alone are whole, and below them
+/// every part is a name.
+fn is_clean_path(path: &str) -> bool {
+    let (below, separator) = if let Some(below) = path.strip_prefix('/') {
+        (below, '/')
+    } else if path.contains('/') {
+        return false;
+    } else if let Some(below) = path.strip_prefix(r"\\") {
+        if below.is_empty() {
+            return false;
+        }
+        (below, '\\')
+    } else {
+        (&path[3..], '\\')
+    };
+    below.is_empty()
+        || below
+            .split(separator)
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 #[cfg(feature = "dev-harness")]
@@ -724,6 +764,26 @@ mod tests {
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", "vms"]).is_err());
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path="]).is_err());
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", "C:"]).is_err());
+        // Spelled other than restic records it, the path would not match a
+        // later backup's, which then misses the merge as its parent.
+        for unclean in [
+            "/srv/vms/",
+            "/srv//vms",
+            "/srv/./vms",
+            "/srv/x/../vms",
+            r"C:\VMs\",
+            "C:/VMs",
+            r"\\nas\share\",
+            r"\\",
+        ] {
+            assert!(
+                parse(&["merge", "r", "aaaa", "bbbb", "--path", unclean]).is_err(),
+                "{unclean}"
+            );
+        }
+        for root in ["/", r"C:\"] {
+            assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", root]).is_ok());
+        }
         assert!(parse(&["env", "r", "--path", "/srv"]).is_err());
         assert!(parse(&["--path", "/srv"]).is_err());
     }
@@ -761,6 +821,30 @@ mod tests {
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", ""]).is_err());
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", "a,,b"]).is_err());
         assert!(parse(&["merge", "r", "aaaa", "bbbb", "--remove-tag="]).is_err());
+        // A missing value does not take the next option for one.
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", "--help"]).is_err());
+        assert!(
+            parse(&[
+                "merge",
+                "r",
+                "aaaa",
+                "bbbb",
+                "--remove-tag",
+                "--no-keychain"
+            ])
+            .is_err()
+        );
+        let Some(Command::Merge { options, .. }) =
+            parse(&["merge", "r", "aaaa", "bbbb", "--tag=-x", "--remove-tag=-y"])
+                .expect("parses")
+                .command
+        else {
+            panic!("a merge");
+        };
+        assert_eq!(
+            (options.add_tags, options.remove_tags),
+            (vec!["-x".into()], vec!["-y".into()])
+        );
         assert!(
             parse(&[
                 "merge",
