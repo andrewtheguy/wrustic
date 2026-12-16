@@ -17,6 +17,7 @@ use crate::config::{self, Config, PassphraseMeta, Paths, Profile};
 use crate::crypto::Cipher;
 use crate::lock::WriteRetries;
 use crate::passphrase;
+use crate::repo::MergeOptions;
 
 /// Overrides the keychain when set. Together with [`PASSPHRASE_FILE_ENV`]
 /// this is the non-interactive way in for builds without the `keychain`
@@ -32,9 +33,11 @@ pub(crate) fn run(command: Command, paths: Paths, no_keychain: bool) -> Result<(
     match command {
         Command::Profiles { json } => run_profiles(&paths, json),
         Command::Env { profile, json } => run_env(&paths, &profile, json, no_keychain),
-        Command::Merge { profile, snapshots } => {
-            run_merge(&paths, &profile, &snapshots, no_keychain)
-        }
+        Command::Merge {
+            profile,
+            snapshots,
+            options,
+        } => run_merge(&paths, &profile, &snapshots, &options, no_keychain),
     }
 }
 
@@ -115,13 +118,14 @@ fn run_merge(
     paths: &Paths,
     profile_name: &str,
     snapshots: &[String; 2],
+    options: &MergeOptions,
     no_keychain: bool,
 ) -> Result<()> {
     let config = unlock(paths, no_keychain)?;
     let profile = profile_named(&config, paths, profile_name)?;
     let retries = Arc::new(WriteRetries::default());
     stop_on_interrupt(Arc::clone(&retries))?;
-    let report = merge(profile, snapshots, &retries)?;
+    let report = merge(profile, snapshots, options, &retries)?;
     // The snapshot is in the repository from here on, so nothing below may
     // panic or fail without saying so: `println!` and `eprintln!` panic where
     // they cannot write, and an exit that reads as a failed merge invites
@@ -166,6 +170,7 @@ fn write_report(out: &mut impl std::io::Write, report: &MergeReport) -> Result<(
 fn merge(
     profile: &Profile,
     snapshots: &[String; 2],
+    options: &MergeOptions,
     retries: &Arc<WriteRetries>,
 ) -> Result<MergeReport> {
     let sources = crate::repo::resolve_snapshot_ids(profile, snapshots)?;
@@ -174,7 +179,7 @@ fn merge(
     if retries.stopped() {
         bail!("the merge was stopped before it began; nothing was written");
     }
-    let outcome = crate::repo::merge_snapshots(profile, &sources, retries)?;
+    let outcome = crate::repo::merge_snapshots(profile, &sources, options, retries)?;
     Ok(MergeReport {
         snapshot_id: outcome.snapshot_id,
         sources,
@@ -672,7 +677,13 @@ mod tests {
         let second = fixture.backup(&[("b.txt", b"b\n")], &[]);
 
         let given = [first[..8].to_ascii_uppercase(), second.clone()];
-        let report = merge(fixture.profile(), &given, &Default::default()).expect("merge");
+        let report = merge(
+            fixture.profile(),
+            &given,
+            &MergeOptions::default(),
+            &Default::default(),
+        )
+        .expect("merge");
         assert_eq!(report.sources, vec![first.clone(), second.clone()]);
         assert!(
             !report.late_write_possible,
@@ -750,8 +761,13 @@ mod tests {
 
         let retries = Arc::new(WriteRetries::default());
         retries.stop();
-        let err = merge(fixture.profile(), &[first, second], &retries)
-            .expect_err("a stopped merge must not run");
+        let err = merge(
+            fixture.profile(),
+            &[first, second],
+            &MergeOptions::default(),
+            &retries,
+        )
+        .expect_err("a stopped merge must not run");
         assert!(
             format!("{err:#}").contains("stopped before it began"),
             "{err:#}"

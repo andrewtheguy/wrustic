@@ -601,9 +601,18 @@ fn ids_starting_with(present: &[String], starts: &[String]) -> Result<Vec<String
 /// `merge_snapshots`: that one stamps the merging machine's hostname and
 /// keeps nested paths apart, either of which stops `restic backup` from
 /// finding the merged snapshot as its parent (see [`merged_snapshot_json`]).
+///
+/// `options` can give the merged snapshot one path of the caller's in place of
+/// the sources' own — it then reads as a backup of that path, which holds
+/// only when the sources fit under it ([`root_misfit`]; when they do not, the
+/// merge fails before anything is written) — and add tags to, or drop tags
+/// from, those it inherits. Setting the tags here rather than with a tag edit
+/// afterwards keeps the merged snapshot's id: a tag edit writes the snapshot
+/// anew and deletes this one.
 pub(crate) fn merge_snapshots(
     profile: &Profile,
     snapshot_ids: &[String],
+    options: &MergeOptions,
     retries: &std::sync::Arc<lock::WriteRetries>,
 ) -> Result<MergeOutcome> {
     for id in snapshot_ids {
@@ -627,7 +636,15 @@ pub(crate) fn merge_snapshots(
         std::sync::Arc::clone(retries),
         data_write_can_land_later(profile),
     );
-    merge_through_gate(profile, snapshot_ids, retries, &backends, &write_gate).map_err(|e| {
+    merge_through_gate(
+        profile,
+        snapshot_ids,
+        options,
+        retries,
+        &backends,
+        &write_gate,
+    )
+    .map_err(|e| {
         // A merge that failed leaves its packs for the next prune, and that
         // is when a late copy of an index naming them does harm. The success
         // path says the same through `MergeOutcome::attempt_still_open`.
@@ -648,6 +665,7 @@ pub(crate) fn merge_snapshots(
 fn merge_through_gate(
     profile: &Profile,
     snapshot_ids: &[String],
+    options: &MergeOptions,
     retries: &std::sync::Arc<lock::WriteRetries>,
     backends: &RepositoryBackends,
     write_gate: &lock::WriteGate,
@@ -703,6 +721,26 @@ fn merge_through_gate(
         stopped_before_the_snapshot("nothing was written")?;
         Ok(repo.cat_blob(BlobType::Tree, id.to_hex().as_str())?)
     })?;
+
+    // Before anything is written: a merge that cannot read as a backup of
+    // `root` is refused, not written with paths that misdescribe it.
+    if let Some(root) = options.path.as_deref() {
+        let laid_out: Vec<(TreeId, Vec<&str>)> = trees
+            .iter()
+            .zip(&sources)
+            .map(|(tree, source)| (*tree, source_paths(source)))
+            .collect();
+        let misfit = root_misfit(root, &laid_out, |id| {
+            stopped_before_the_snapshot("nothing was written")?;
+            Ok(repo.cat_blob(BlobType::Tree, id.to_hex().as_str())?)
+        })?;
+        if let Some(misfit) = misfit {
+            bail!(
+                "these snapshots cannot be merged as a snapshot of `{root}`: {misfit}. Nothing \
+                 was written"
+            );
+        }
+    }
 
     let started = rustic_core::jiff::Timestamp::now();
     let mut summary = SnapshotSummary::default();
@@ -799,12 +837,7 @@ fn merge_through_gate(
         Ok(repo.cat_blob(BlobType::Tree, id.to_hex().as_str())?)
     };
     for (source, root) in sources.iter().zip(&trees) {
-        let paths = source.get("paths").and_then(|paths| paths.as_array());
-        let paths: Vec<&str> = paths
-            .into_iter()
-            .flatten()
-            .filter_map(|path| path.as_str())
-            .collect();
+        let paths = source_paths(source);
         // A tree that holds anything outside its paths is not laid out as
         // they say, wherever a path of that name happens to lead in it.
         let keeps_to_paths = tree_keeps_to_paths(*root, &paths, read_tree)?;
@@ -817,7 +850,10 @@ fn merge_through_gate(
 
     let json = merged_snapshot_json(
         &sources,
-        &misplaced_paths,
+        &MergedShape {
+            misplaced_paths: &misplaced_paths,
+            options,
+        },
         newest,
         tree.to_hex().as_str(),
         &summary,
@@ -894,6 +930,28 @@ pub(crate) fn data_write_can_land_later(
             !lock::server_refused(error)
         }
     }
+}
+
+/// How [`merge_snapshots`] describes the merged snapshot, where the caller
+/// asks for something other than what the sources give it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct MergeOptions {
+    /// The merged snapshot's only path, in place of the sources' own: the
+    /// snapshot then reads as a backup of it. The sources must fit under it
+    /// ([`root_misfit`]).
+    pub(crate) path: Option<String>,
+    /// Tags given to the merged snapshot on top of those it inherits.
+    pub(crate) add_tags: Vec<String>,
+    /// Inherited tags the merged snapshot does not take on.
+    pub(crate) remove_tags: Vec<String>,
+}
+
+/// What sets a merged snapshot's paths and tags apart from its sources'
+/// ([`merged_snapshot_json`]): the source paths whose trees do not hold them
+/// where they say ([`merged_paths`]), and what the caller asked for.
+struct MergedShape<'a> {
+    misplaced_paths: &'a std::collections::BTreeSet<String>,
+    options: &'a MergeOptions,
 }
 
 /// What [`merge_snapshots`] produced.
@@ -1532,13 +1590,14 @@ fn json_is_empty(value: &serde_json::Value) -> bool {
 ///   and the newest source matches too whenever its paths are the merged
 ///   ones.
 /// - `paths` is every source's paths with nested ones folded into their
-///   ancestor ([`merged_paths`]).
-/// - `tags` is the union.
+///   ancestor ([`merged_paths`]), or the one path `options` names.
+/// - `tags` is the union, without the tags `options` removes and with those
+///   it adds.
 /// - `summary` holds the fields restic and rustic_core share; the totals are
 ///   those of the merged tree.
 fn merged_snapshot_json(
     sources: &[serde_json::Value],
-    misplaced_paths: &std::collections::BTreeSet<String>,
+    shape: &MergedShape,
     newest: usize,
     tree: &str,
     summary: &SnapshotSummary,
@@ -1576,10 +1635,12 @@ fn merged_snapshot_json(
         .ok_or_else(|| anyhow!("the newest source snapshot has no `time`"))?;
     let _ = snapshot.insert("time".into(), json!(just_after(time)?));
     let _ = snapshot.insert("tree".into(), json!(tree));
-    let _ = snapshot.insert(
-        "paths".into(),
-        json!(merged_paths(&strings("paths")?, misplaced_paths)),
-    );
+    let source_paths = strings("paths")?;
+    let paths = match &shape.options.path {
+        Some(path) => vec![path.clone()],
+        None => merged_paths(&source_paths, shape.misplaced_paths),
+    };
+    let _ = snapshot.insert("paths".into(), json!(paths));
     let hosts: Vec<&str> = sources
         .iter()
         .map(|source| source.get("hostname").and_then(Value::as_str).unwrap_or(""))
@@ -1592,7 +1653,11 @@ fn merged_snapshot_json(
             let _ = snapshot.insert(key.into(), value.clone());
         }
     }
-    let tags: std::collections::BTreeSet<&str> = strings("tags")?.into_iter().collect();
+    let mut tags: std::collections::BTreeSet<&str> = strings("tags")?.into_iter().collect();
+    for tag in &shape.options.remove_tags {
+        let _ = tags.remove(tag.as_str());
+    }
+    tags.extend(shape.options.add_tags.iter().map(String::as_str));
     // restic's `omitempty`: no tags means no key.
     if !tags.is_empty() {
         let _ = snapshot.insert("tags".into(), json!(tags));
@@ -1712,6 +1777,14 @@ pub(crate) fn merged_paths(
 /// an ordinary filename character; anything else is a Windows path
 /// (`C:\Users\x`), which separates with either.
 fn path_is_inside(path: &str, ancestor: &str) -> bool {
+    components_below(path, ancestor).is_some_and(|below| !below.is_empty())
+}
+
+/// The components of `path` below `ancestor` — none when `path` is
+/// `ancestor` itself — or `None` when `path` is not within it. Compared by
+/// whole components, Unix and Windows paths told apart as in
+/// [`path_is_inside`].
+fn components_below<'a>(path: &'a str, ancestor: &str) -> Option<Vec<&'a str>> {
     fn components(path: &str) -> Vec<&str> {
         let unix = path.starts_with('/');
         path.split(|c: char| c == '/' || (!unix && c == '\\'))
@@ -1719,10 +1792,84 @@ fn path_is_inside(path: &str, ancestor: &str) -> bool {
             .collect()
     }
     if path.starts_with('/') != ancestor.starts_with('/') {
-        return false;
+        return None;
     }
     let (path, ancestor) = (components(path), components(ancestor));
-    path.len() > ancestor.len() && path[..ancestor.len()] == ancestor[..]
+    (path.len() >= ancestor.len() && path[..ancestor.len()] == ancestor[..])
+        .then(|| path[ancestor.len()..].to_vec())
+}
+
+/// A source snapshot's `paths`, as stored.
+fn source_paths(source: &serde_json::Value) -> Vec<&str> {
+    source
+        .get("paths")
+        .and_then(|paths| paths.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|path| path.as_str())
+        .collect()
+}
+
+/// Why sources cannot be merged into a snapshot of `root` alone, or `None`
+/// when they can. Each source is its tree and its `paths`.
+///
+/// Every source path must be `root` or lie inside it. And every source must
+/// hold its files where a backup of `root` does: restic stores one either
+/// under `root`'s absolute path, or — `cd <root> && restic backup .` — at the
+/// root of the tree, with each entry below `root` at its path relative to
+/// it. So the sources must all be laid out as their absolute paths say
+/// ([`laid_out_at`]), or all relative to `root` — as `cd <root> && restic
+/// backup <entry>` leaves them; a mix would put files in both places.
+fn root_misfit<B: AsRef<[u8]>>(
+    root: &str,
+    sources: &[(TreeId, Vec<&str>)],
+    read_tree: impl Fn(&TreeId) -> Result<B>,
+) -> Result<Option<String>> {
+    let (mut all_absolute, mut all_relative) = (true, true);
+    for (tree, paths) in sources {
+        let mut relative = Vec::with_capacity(paths.len());
+        for path in paths {
+            let Some(below) = components_below(path, root) else {
+                return Ok(Some(format!("`{path}` is not inside it")));
+            };
+            relative.push(format!("/{}", below.join("/")));
+        }
+        let relative: Vec<&str> = relative.iter().map(String::as_str).collect();
+        let absolute = laid_out_at(*tree, paths, &read_tree)?;
+        let relative = laid_out_at(*tree, &relative, &read_tree)?;
+        if !(absolute || relative) {
+            return Ok(Some(format!(
+                "the snapshot of {} holds its files neither at their absolute paths nor \
+                 relative to `{root}`",
+                paths.join(", ")
+            )));
+        }
+        all_absolute &= absolute;
+        all_relative &= relative;
+    }
+    Ok((!(all_absolute || all_relative)).then(|| {
+        "some sources hold their files at their absolute paths and others relative to it"
+            .to_string()
+    }))
+}
+
+/// Whether the tree at `root` is laid out as a backup of exactly `paths`
+/// stores them: it holds each ([`tree_holds_path`]) and nothing beside the
+/// way to them ([`tree_keeps_to_paths`]).
+fn laid_out_at<B: AsRef<[u8]>>(
+    root: TreeId,
+    paths: &[&str],
+    read_tree: impl Fn(&TreeId) -> Result<B>,
+) -> Result<bool> {
+    if !tree_keeps_to_paths(root, paths, &read_tree)? {
+        return Ok(false);
+    }
+    for path in paths {
+        if !tree_holds_path(root, path, &read_tree)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Backend + crypto pair for talking to the repo's `locks/` natively —
@@ -2151,7 +2298,12 @@ mod tests {
     // The merge and its parts as most tests want them: watched by nobody,
     // and with every source laid out as its paths say.
     fn merge_snapshots(profile: &Profile, snapshot_ids: &[String]) -> Result<MergeOutcome> {
-        super::merge_snapshots(profile, snapshot_ids, &Default::default())
+        super::merge_snapshots(
+            profile,
+            snapshot_ids,
+            &Default::default(),
+            &Default::default(),
+        )
     }
 
     fn merged_paths(paths: &[&str]) -> Vec<String> {
@@ -2168,7 +2320,10 @@ mod tests {
     ) -> Result<Vec<u8>> {
         super::merged_snapshot_json(
             sources,
-            &Default::default(),
+            &MergedShape {
+                misplaced_paths: &Default::default(),
+                options: &Default::default(),
+            },
             newest,
             tree,
             summary,
@@ -2640,6 +2795,143 @@ mod tests {
         };
         let error = rustic_core::RusticError::new(rustic_core::ErrorKind::Backend, "failed");
         assert!(!data_write_can_land_later(&local)(&error));
+    }
+
+    // `--path`: sources fit under a root when every path is the root or
+    // inside it, and the trees all hold their files where a backup of the
+    // root does — all at absolute paths, or all relative to the root.
+    #[test]
+    fn sources_fit_under_a_root_laid_out_one_way() {
+        let file = raw_file("disk.img", 1, 1, 0, "aa");
+        let read = tree_store(&[
+            // `cd /srv/vms && restic backup a.utm`, and `b.utm`.
+            (1, vec![raw_dir("a.utm", 3)]),
+            (2, vec![raw_dir("b.utm", 3)]),
+            (3, vec![file]),
+            // `restic backup /srv/vms/a.utm`, and `b.utm`.
+            (4, vec![raw_dir("srv", 5)]),
+            (5, vec![raw_dir("vms", 6)]),
+            (6, vec![raw_dir("a.utm", 3)]),
+            (7, vec![raw_dir("srv", 8)]),
+            (8, vec![raw_dir("vms", 9)]),
+            (9, vec![raw_dir("b.utm", 3)]),
+            // `cd /srv/vms && restic backup .`, or a merge recorded as one.
+            (10, vec![raw_dir("a.utm", 3), raw_dir("c.utm", 3)]),
+            // A relative backup of `a.utm` with something beside it.
+            (11, vec![raw_dir("a.utm", 3), raw_dir("other", 3)]),
+        ]);
+        let misfit = |root: &str, sources: &[(u8, &[&str])]| {
+            let sources: Vec<(TreeId, Vec<&str>)> = sources
+                .iter()
+                .map(|(tree, paths)| (tree_id(*tree), paths.to_vec()))
+                .collect();
+            root_misfit(root, &sources, &read).unwrap()
+        };
+        let (a, b) = ("/srv/vms/a.utm", "/srv/vms/b.utm");
+
+        assert_eq!(misfit("/srv/vms", &[(1, &[a]), (2, &[b])]), None);
+        assert_eq!(misfit("/srv/vms", &[(4, &[a]), (7, &[b])]), None);
+        assert_eq!(misfit("/srv", &[(4, &[a]), (7, &[b])]), None);
+        assert_eq!(
+            misfit("/srv/vms", &[(10, &["/srv/vms"]), (2, &[b])]),
+            None,
+            "the root itself, backed up from inside it"
+        );
+        assert!(
+            misfit("/srv", &[(1, &[a]), (2, &[b])]).is_some_and(|m| m.contains("neither")),
+            "relative to /srv/vms, not to /srv"
+        );
+        assert!(
+            misfit("/srv/vms", &[(1, &[a]), (7, &[b])])
+                .is_some_and(|m| m.contains("others relative")),
+            "a mix would put files in two places"
+        );
+        assert!(
+            misfit("/srv/other", &[(1, &[a]), (2, &[b])])
+                .is_some_and(|m| m.contains("`/srv/vms/a.utm` is not inside it"))
+        );
+        assert!(
+            misfit("/srv/vms", &[(11, &[a]), (2, &[b])]).is_some_and(|m| m.contains("neither")),
+            "a tree with more than its paths"
+        );
+        assert!(
+            misfit("/srv/vm", &[(1, &[a])]).is_some(),
+            "whole components"
+        );
+        assert_eq!(
+            misfit(
+                r"C:\VMs",
+                &[(1, &[r"C:\VMs\a.utm"]), (2, &[r"C:\VMs\b.utm"])]
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn merge_options_set_the_path_and_the_tags() {
+        let source = |paths: &[&str], tags: &[&str]| {
+            serde_json::json!({
+                "time": "2026-12-16T15:29:07-08:00",
+                "tree": "ab".repeat(32),
+                "paths": paths,
+                "hostname": "mini",
+                "tags": tags,
+            })
+        };
+        let sources = [
+            source(&["/srv/vms/a.utm"], &["vm-source", "vm:a"]),
+            source(&["/srv/vms/b.utm"], &["vm-source", "vm:b"]),
+        ];
+        let options = MergeOptions {
+            path: Some("/srv/vms".into()),
+            add_tags: vec!["vms".into(), "vm:a".into()],
+            remove_tags: vec!["vm-source".into(), "absent".into()],
+        };
+        let misplaced = ["/srv/vms/a.utm", "/srv/vms/b.utm"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let out = super::merged_snapshot_json(
+            &sources,
+            &MergedShape {
+                misplaced_paths: &misplaced,
+                options: &options,
+            },
+            1,
+            &"cd".repeat(32),
+            &summary_for_tests(),
+            "s",
+            "e",
+        )
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["paths"], serde_json::json!(["/srv/vms"]));
+        assert_eq!(v["tags"], serde_json::json!(["vm:a", "vm:b", "vms"]));
+
+        // Removing every tag leaves none, and no key, as restic writes it.
+        let out = super::merged_snapshot_json(
+            &sources,
+            &MergedShape {
+                misplaced_paths: &misplaced,
+                options: &MergeOptions {
+                    remove_tags: vec!["vm-source".into(), "vm:a".into(), "vm:b".into()],
+                    ..MergeOptions::default()
+                },
+            },
+            1,
+            &"cd".repeat(32),
+            &summary_for_tests(),
+            "s",
+            "e",
+        )
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert!(v.get("tags").is_none());
+        assert_eq!(
+            v["paths"],
+            serde_json::json!(["/srv/vms/a.utm", "/srv/vms/b.utm"]),
+            "without --path, the sources' own"
+        );
     }
 
     fn summary_for_tests() -> SnapshotSummary {
@@ -3377,8 +3669,13 @@ mod tests {
         let second = fixture.backup(&[("b.txt", b"b\n")], &[]);
         let retries = std::sync::Arc::new(lock::WriteRetries::default());
         retries.stop();
-        let err = super::merge_snapshots(fixture.profile(), &[first, second], &retries)
-            .expect_err("stopped");
+        let err = super::merge_snapshots(
+            fixture.profile(),
+            &[first, second],
+            &Default::default(),
+            &retries,
+        )
+        .expect_err("stopped");
         let message = format!("{err:#}");
         assert!(
             message.contains("stopped before writing its snapshot; nothing was written"),
@@ -4228,6 +4525,147 @@ mod tests {
         crate::restic::run(&profile, &["check", "--read-data", "--json"])
             .expect("restic check after the refused merges");
 
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // `--path` and the tags against restic itself: relative backups of two
+    // entries of one directory merge into a snapshot restic reads as a
+    // backup of that directory — listed with it as the one path, the entries
+    // at the root of the tree, restored one at a time by name, and taken as
+    // the parent of a later `restic backup .` there. A source stored at its
+    // absolute path does not mix with them: refused, and nothing written.
+    // Marked #[ignore]; run with `cargo test -- --ignored` (needs a restic
+    // copied to target/debug/deps/restic/, the harness's only lookup).
+    #[test]
+    #[ignore]
+    fn merge_with_a_path_reads_as_a_backup_of_it() {
+        let root =
+            std::path::PathBuf::from("tmp").join(format!("merge-path-it-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for entry in ["a.utm", "b.utm", "c.utm"] {
+            std::fs::create_dir_all(root.join("source/vms").join(entry)).unwrap();
+            std::fs::write(root.join("source/vms").join(entry).join("disk"), entry).unwrap();
+        }
+        let root = canonical(&root);
+        let vms = root.join("source/vms");
+        let vms_path = vms.to_str().unwrap().to_string();
+
+        let profile = Profile::Local {
+            password: "pw".into(),
+            local_path: root.join("repo").to_string_lossy().into_owned(),
+        };
+        crate::restic::run(&profile, &["init", "--json"]).expect("restic init");
+        let snapshots = || -> Vec<serde_json::Value> {
+            let out = crate::restic::run(&profile, &["snapshots", "--json"]).expect("snapshots");
+            serde_json::from_slice(&out).expect("snapshot list")
+        };
+        let tagged = |tag: &str| -> String {
+            snapshots()
+                .into_iter()
+                .find(|s| {
+                    s["tags"]
+                        .as_array()
+                        .is_some_and(|t| t.contains(&tag.into()))
+                })
+                .and_then(|s| s["id"].as_str().map(String::from))
+                .unwrap_or_else(|| panic!("no snapshot tagged {tag}"))
+        };
+        for entry in ["a.utm", "b.utm"] {
+            let tag = format!("vm:{entry}");
+            crate::restic::run_in(
+                &profile,
+                &vms,
+                &[
+                    "backup",
+                    entry,
+                    "--tag",
+                    "vm-source",
+                    "--tag",
+                    &tag,
+                    "--json",
+                ],
+            )
+            .unwrap_or_else(|e| panic!("relative backup of {entry}: {e:#}"));
+        }
+        let options = MergeOptions {
+            path: Some(vms_path.clone()),
+            add_tags: vec!["vms".into()],
+            remove_tags: vec!["vm-source".into()],
+        };
+        let merged = super::merge_snapshots(
+            &profile,
+            &[tagged("vm:a.utm"), tagged("vm:b.utm")],
+            &options,
+            &Default::default(),
+        )
+        .expect("merge with --path")
+        .snapshot_id;
+
+        let listed = snapshots();
+        let snapshot = listed
+            .iter()
+            .find(|s| s["id"] == merged.as_str())
+            .expect("merged snapshot listed");
+        assert_eq!(snapshot["paths"], serde_json::json!([vms_path]));
+        assert_eq!(
+            snapshot["tags"],
+            serde_json::json!(["vm:a.utm", "vm:b.utm", "vms"])
+        );
+
+        let target = root.join("restored");
+        crate::restic::run(
+            &profile,
+            &[
+                "restore",
+                &merged,
+                "--include",
+                "/b.utm",
+                "--target",
+                target.to_str().unwrap(),
+                "--json",
+            ],
+        )
+        .expect("restic restore of one entry");
+        assert_eq!(std::fs::read(target.join("b.utm/disk")).unwrap(), b"b.utm");
+        assert!(!target.join("a.utm").exists(), "only the entry asked for");
+
+        crate::restic::run_in(&profile, &vms, &["backup", ".", "--json"])
+            .expect("restic backup . in the merged path");
+        let next = snapshots()
+            .into_iter()
+            .find(|s| s["tags"].is_null() && s["paths"] == serde_json::json!([vms_path]))
+            .expect("the backup of .");
+        assert_eq!(
+            next["parent"],
+            merged.as_str(),
+            "restic takes the merge for the parent"
+        );
+
+        // c.utm at its absolute path: a different layout from a.utm's.
+        crate::restic::run(
+            &profile,
+            &[
+                "backup",
+                vms.join("c.utm").to_str().unwrap(),
+                "--tag",
+                "vm:c.utm",
+                "--json",
+            ],
+        )
+        .expect("absolute backup of c.utm");
+        let before = snapshots().len();
+        let err = super::merge_snapshots(
+            &profile,
+            &[tagged("vm:a.utm"), tagged("vm:c.utm")],
+            &options,
+            &Default::default(),
+        )
+        .expect_err("a relative and an absolute source do not share a layout");
+        assert!(format!("{err:#}").contains("others relative"), "{err:#}");
+        assert_eq!(snapshots().len(), before, "nothing written");
+
+        crate::restic::run(&profile, &["check", "--read-data", "--json"])
+            .expect("restic check after the merges");
         std::fs::remove_dir_all(&root).ok();
     }
 

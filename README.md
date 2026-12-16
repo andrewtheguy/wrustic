@@ -205,7 +205,7 @@ all.
 wrustic [-d|--config-dir <PATH>] [-p|--port <N>] [--smb-port <N>] [--no-restic-cache] [--no-keychain] [-h|--help]
 wrustic env <PROFILE> [--json]
 wrustic profiles [--json]
-wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT>
+wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT> [--path <PATH>] [--tag <TAG>]... [--remove-tag <TAG>]...
 ```
 
 `--config-dir <PATH>` overrides the default config location —
@@ -337,6 +337,28 @@ The result is one JSON object on stdout, with or without `--json`:
   may still be stored after the merge has returned. A warning on stderr says
   so too: put off pruning and deleting the merged snapshot until the server
   has had time to finish (docs/locking.md).
+
+By default the merged snapshot carries every source's paths (nested ones
+folded into their ancestor) and all of their tags. Three options change that:
+
+- `--path <PATH>` records the absolute `<PATH>` as its only path, as a backup
+  of `<PATH>` would. Merging `cd /srv/vms && restic backup a.utm` with the same
+  for `b.utm` then gives a snapshot listed as `/srv/vms`, holding `/a.utm` and
+  `/b.utm` — what `cd /srv/vms && restic backup .` stores, so a later backup of
+  `.` there takes it for its parent, and `restic restore <id> --include /a.utm`
+  restores one entry. Every source path must be `<PATH>` or lie inside it, and
+  the sources must hold their files where a backup of `<PATH>` does: all at
+  their absolute paths, or all relative to `<PATH>`. Otherwise the merge is
+  refused before anything is written.
+- `--tag <TAG>` adds a tag and `--remove-tag <TAG>` leaves out an inherited one.
+  Both repeat and take comma-separated tags, like restic's `--tag`. Set this way
+  the tags are in the snapshot from the start, so its id stays the one
+  printed: a `restic tag` afterwards writes the snapshot anew under another id,
+  and is put off along with a prune when `late_write_possible` is `true`.
+
+```sh
+wrustic merge myrepo 4f3c9a1e 9b07d2c4 --path /srv/vms --tag vms --remove-tag vm-source
+```
 
 A merge that fails prints its reason on stderr, exits non-zero and leaves
 stdout empty. The one non-zero exit after a merge that went through is a
