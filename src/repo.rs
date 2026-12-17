@@ -1837,7 +1837,16 @@ fn root_misfit<B: AsRef<[u8]>>(
         let relative: Vec<&str> = relative.iter().map(String::as_str).collect();
         let absolute = laid_out_at(*tree, paths, &read_tree)?;
         // A source that is `root` itself is relative to it as `/`, which every
-        // tree holds: one laid out at its absolute paths counts as that only.
+        // tree holds, and its snapshot does not say where restic ran: `cd
+        // <root> && restic backup .` and a backup of `root` from an ancestor
+        // record the same path. Only its absolute layout can be checked.
+        if !absolute && relative.contains(&"/") {
+            return Ok(Some(format!(
+                "the snapshot of `{root}` itself does not hold its files at their \
+                 absolute paths, and whether it was taken from inside `{root}` cannot \
+                 be told"
+            )));
+        }
         let relative = !absolute && laid_out_at(*tree, &relative, &read_tree)?;
         if !(absolute || relative) {
             return Ok(Some(format!(
@@ -2837,11 +2846,14 @@ mod tests {
         assert_eq!(misfit("/srv/vms", &[(1, &[a]), (2, &[b])]), None);
         assert_eq!(misfit("/srv/vms", &[(4, &[a]), (7, &[b])]), None);
         assert_eq!(misfit("/srv", &[(4, &[a]), (7, &[b])]), None);
-        assert_eq!(
-            misfit("/srv/vms", &[(10, &["/srv/vms"]), (2, &[b])]),
-            None,
-            "the root itself, backed up from inside it"
-        );
+        for tree in [10, 13] {
+            assert!(
+                misfit("/srv/vms", &[(tree, &["/srv/vms"]), (2, &[b])])
+                    .is_some_and(|m| m.contains("cannot be told")),
+                "`cd /srv/vms && restic backup .` and `cd /srv && restic backup vms` \
+                 record the same path"
+            );
+        }
         assert!(
             misfit("/srv", &[(1, &[a]), (2, &[b])]).is_some_and(|m| m.contains("neither")),
             "relative to /srv/vms, not to /srv"

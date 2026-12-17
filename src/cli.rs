@@ -115,7 +115,10 @@ Options:
                               a backup of <PATH> puts them: all at their
                               absolute paths, or all relative to <PATH> (as
                               `cd <PATH> && restic backup <entry>` stores
-                              them). Otherwise nothing is written.
+                              them). A source of <PATH> itself must hold its
+                              files at their absolute paths: its snapshot does
+                              not say where restic ran. Otherwise nothing is
+                              written.
       --tag <TAG>             With `merge`: give the merged snapshot <TAG> on
                               top of the tags it inherits (all the sources').
                               May be repeated; a comma separates several tags,
@@ -518,7 +521,8 @@ fn is_clean_path(path: &str) -> bool {
     } else if path.contains('/') {
         return false;
     } else if let Some(below) = path.strip_prefix(r"\\") {
-        if below.is_empty() {
+        // A share is `\\server\share`: a server alone is no root.
+        if !below.contains('\\') {
             return false;
         }
         (below, '\\')
@@ -774,6 +778,7 @@ mod tests {
             r"C:\VMs\",
             "C:/VMs",
             r"\\nas\share\",
+            r"\\nas",
             r"\\",
         ] {
             assert!(

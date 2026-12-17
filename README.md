@@ -343,14 +343,20 @@ folded into their ancestor) and all of their tags. Three options change that:
 
 - `--path <PATH>` records the absolute `<PATH>` as its only path, as a backup
   of `<PATH>` would. It must be spelled as restic records a path — no trailing
-  or doubled separator, `.` or `..` — or it would not match a later backup's. Merging `cd /srv/vms && restic backup a.utm` with the same
-  for `b.utm` then gives a snapshot listed as `/srv/vms`, holding `/a.utm` and
+  or doubled separator, `.` or `..` — or it would not match a later backup's.
+  Merging `cd /srv/vms && restic backup a.utm` with the same for `b.utm` then
+  gives a snapshot listed as `/srv/vms`, holding `/a.utm` and
   `/b.utm` — what `cd /srv/vms && restic backup .` stores, so a later backup of
   `.` there takes it for its parent, and `restic restore <id> --include /a.utm`
   restores one entry. Every source path must be `<PATH>` or lie inside it, and
   the sources must hold their files where a backup of `<PATH>` does: all at
-  their absolute paths, or all relative to `<PATH>`. Otherwise the merge is
-  refused before anything is written.
+  their absolute paths, or all relative to `<PATH>`. A source of `<PATH>`
+  itself must hold its files at their absolute paths: restic does not record
+  where it ran, so `cd /srv/vms && restic backup .` cannot be told from
+  `cd /srv && restic backup vms`, and neither is merged with `--path /srv/vms`
+  — not even an earlier `--path` merge. Merge the sources it was made from
+  instead. A merge that breaks these rules is refused before anything is
+  written.
 - `--tag <TAG>` adds a tag and `--remove-tag <TAG>` leaves out an inherited one.
   Both repeat and take comma-separated tags, like restic's `--tag`. Set this way
   the tags are in the snapshot from the start, so its id stays the one
