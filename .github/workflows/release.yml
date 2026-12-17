@@ -124,7 +124,9 @@ jobs:
           curl -fsSL -o restic.zip \
             "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_windows_amd64.zip"
           echo "${RESTIC_ZIP_SHA256}  restic.zip" | sha256sum -c -
-          unzip -j restic.zip -d stage
+          # windows-latest's Git Bash no longer ships unzip; 7-Zip is on the
+          # image. `e` extracts without the archive's folders, like unzip -j.
+          7z e restic.zip -ostage -y
           mv "stage/restic_${RESTIC_VERSION}_windows_amd64.exe" stage/restic.exe
           cp target/release/wrustic.exe stage/
           cp vendor/wintun/wintun-amd64.dll stage/
