@@ -642,7 +642,12 @@ fn run(
                 let retries = std::sync::Arc::new(lock::WriteRetries::default());
                 let worker_retries = retries.clone();
                 std::thread::spawn(move || {
-                    let result = merge_snapshots(&profile, &[first, second], &worker_retries);
+                    let result = merge_snapshots(
+                        &profile,
+                        &[first, second],
+                        &crate::repo::MergeOptions::default(),
+                        &worker_retries,
+                    );
                     // The receiver is gone only if the app quit; nothing to do.
                     let _ = tx.send(result.map_err(|e| format!("{e:#}")));
                 });

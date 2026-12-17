@@ -681,7 +681,19 @@ fn write_password(child: &mut std::process::Child, profile: &Profile) -> Result<
 /// Run `restic <args>` for a profile and return restic's stdout. See
 /// [`command`] for how credentials travel.
 pub(crate) fn run(profile: &Profile, args: &[&str]) -> Result<Vec<u8>> {
+    output_of(command(profile, args)?, profile)
+}
+
+/// [`run`] with `dir` as restic's working directory, for tests that back up
+/// relative paths as `cd <dir> && restic backup <entry>` does.
+#[cfg(test)]
+pub(crate) fn run_in(profile: &Profile, dir: &std::path::Path, args: &[&str]) -> Result<Vec<u8>> {
     let mut cmd = command(profile, args)?;
+    let _ = cmd.current_dir(dir);
+    output_of(cmd, profile)
+}
+
+fn output_of(mut cmd: Command, profile: &Profile) -> Result<Vec<u8>> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd
         .spawn()

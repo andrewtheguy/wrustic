@@ -4377,8 +4377,13 @@ mod tests {
             app.merge_first_id.clone().expect("first id"),
             app.merge_second_id.clone().expect("second id"),
         ];
-        crate::repo::merge_snapshots(fixture.profile(), &ids, &Default::default())
-            .expect("the merge must run alongside the share's lock");
+        crate::repo::merge_snapshots(
+            fixture.profile(),
+            &ids,
+            &Default::default(),
+            &Default::default(),
+        )
+        .expect("the merge must run alongside the share's lock");
         assert_eq!(
             crate::repo::load_snapshots(fixture.profile())
                 .expect("list snapshots")

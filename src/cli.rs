@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
+use crate::repo::MergeOptions;
+
 pub(crate) const DEFAULT_SERVER_PORT: u16 = 7834;
 
 /// Localhost port for the snapshot SMB share. Fixed rather than ephemeral so a
@@ -63,7 +65,7 @@ pub(crate) const USAGE: &str = "\
 Usage: wrustic [OPTIONS]
        wrustic env <PROFILE> [--json] [OPTIONS]
        wrustic profiles [--json] [OPTIONS]
-       wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT> [OPTIONS]
+       wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT> [--path <PATH>] [OPTIONS]
 
 Commands (headless, for scripts and scheduled tasks — no TUI is started):
   env <PROFILE>       Decrypt profile <PROFILE> and print the environment
@@ -105,6 +107,27 @@ Commands (headless, for scripts and scheduled tasks — no TUI is started):
 Options:
       --json                  With `env` or `profiles`: print JSON instead of
                               plain lines. `merge` prints JSON either way.
+      --path <PATH>           With `merge`: record <PATH>, an absolute path,
+                              as the merged snapshot's only path, as a backup
+                              of <PATH> would, instead of the sources' paths.
+                              Every source path must be <PATH> or lie inside
+                              it, and every source must hold its files where
+                              a backup of <PATH> puts them: all at their
+                              absolute paths, or all relative to <PATH> (as
+                              `cd <PATH> && restic backup <entry>` stores
+                              them). A source of <PATH> itself must hold its
+                              files at their absolute paths: its snapshot does
+                              not say where restic ran. Otherwise nothing is
+                              written.
+      --tag <TAG>             With `merge`: give the merged snapshot <TAG> on
+                              top of the tags it inherits (all the sources').
+                              May be repeated; a comma separates several tags,
+                              as with restic's --tag. Set this way, the tags
+                              are there from the start and the snapshot keeps
+                              its id, which a later `restic tag` would change.
+      --remove-tag <TAG>      With `merge`: leave out <TAG> though a source
+                              has it. Repeatable and comma-separated like
+                              --tag; a tag cannot be both added and removed.
   -d, --config-dir <PATH>     Use <PATH> as the wrustic config directory instead
                               of the WRUSTIC_CONFIG_DIR environment variable or
                               the platform default (~/.config/wrustic on Linux).
@@ -211,9 +234,12 @@ pub(crate) enum Command {
         json: bool,
     },
     /// The two snapshots as given: full ids or prefixes, resolved later.
+    /// `options` holds `--path`, `--tag` and `--remove-tag`
+    /// (`repo::merge_snapshots`).
     Merge {
         profile: String,
         snapshots: [String; 2],
+        options: MergeOptions,
     },
 }
 
@@ -274,6 +300,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli> {
     // `wrustic --config-dir X env foo`.
     let mut positionals: Vec<String> = Vec::new();
     let mut json = false;
+    let mut merge_options = MergeOptions::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -341,6 +368,41 @@ requires compiling with `--features smb-tun`"
                 let value = &other["--smb-port=".len()..];
                 cli.smb.port = parse_port(value, "--smb-port=")?;
             }
+            "--path" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("{arg} requires a path argument"))?;
+                merge_options.path = Some(parse_merge_path(value, arg.as_str())?);
+            }
+            other if other.starts_with("--path=") => {
+                let value = other["--path=".len()..].to_string();
+                merge_options.path = Some(parse_merge_path(value, "--path=")?);
+            }
+            "--tag" | "--remove-tag" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("{arg} requires a tag"))?;
+                // Most likely a forgotten value before another option.
+                if value.starts_with('-') {
+                    bail!(
+                        "{arg} requires a tag, got `{value}`; write `{arg}={value}` for that tag"
+                    );
+                }
+                let tags = parse_tags(&value, arg.as_str())?;
+                if arg == "--tag" {
+                    merge_options.add_tags.extend(tags);
+                } else {
+                    merge_options.remove_tags.extend(tags);
+                }
+            }
+            other if other.starts_with("--tag=") => {
+                let tags = parse_tags(&other["--tag=".len()..], "--tag=")?;
+                merge_options.add_tags.extend(tags);
+            }
+            other if other.starts_with("--remove-tag=") => {
+                let tags = parse_tags(&other["--remove-tag=".len()..], "--remove-tag=")?;
+                merge_options.remove_tags.extend(tags);
+            }
             other if other.starts_with('-') => bail!("unknown argument: {other}"),
             other => positionals.push(other.to_string()),
         }
@@ -367,11 +429,12 @@ requires compiling with `--features smb-tun`"
         // taken as it is for the other commands, and changes nothing here.
         Some("merge") => {
             let [_, profile, first, second] = positionals.as_slice() else {
-                bail!("usage: wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT>");
+                bail!("usage: wrustic merge <PROFILE> <SNAPSHOT> <SNAPSHOT> [--path <PATH>]");
             };
             Some(Command::Merge {
                 profile: profile.clone(),
                 snapshots: [first.clone(), second.clone()],
+                options: std::mem::take(&mut merge_options),
             })
         }
         // `dev` is not a [`Command`]: it is dispatched on its own, so this
@@ -388,7 +451,88 @@ requires compiling with `--features smb-tun`"
     if json && cli.command.is_none() {
         bail!("--json only applies to `env`, `profiles` and `merge`");
     }
+    if merge_options != MergeOptions::default() {
+        bail!("--path, --tag and --remove-tag only apply to `merge`");
+    }
+    if let Some(tag) = merge_options_conflict(&cli.command) {
+        bail!("tag `{tag}` is both added (--tag) and removed (--remove-tag)");
+    }
     Ok(cli)
+}
+
+/// The first tag a merge would both add and remove, if any.
+fn merge_options_conflict(command: &Option<Command>) -> Option<String> {
+    let Some(Command::Merge { options, .. }) = command else {
+        return None;
+    };
+    options
+        .add_tags
+        .iter()
+        .find(|tag| options.remove_tags.contains(tag))
+        .cloned()
+}
+
+/// A `--tag` or `--remove-tag` value: one tag, or several separated by
+/// commas, as restic reads its own `--tag`. An empty one is refused rather
+/// than dropped.
+fn parse_tags(value: &str, flag: &str) -> Result<Vec<String>> {
+    value
+        .split(',')
+        .map(|tag| {
+            if tag.is_empty() {
+                bail!("{flag} requires non-empty tags, got `{value}`");
+            }
+            Ok(tag.to_string())
+        })
+        .collect()
+}
+
+/// A `--path` for `merge`: restic's form of a backed-up path, absolute — `/`
+/// first on Unix, a volume or share on Windows. Whether the sources fit under
+/// it is settled by the merge, which reads their trees.
+///
+/// It is recorded as given, and a later `restic backup` finds the merged
+/// snapshot as its parent only if the path is spelled as restic records one
+/// (cleaned): so a spelling restic would not record is refused rather than
+/// rewritten.
+fn parse_merge_path(value: String, flag: &str) -> Result<String> {
+    let windows_volume = value.as_bytes().get(1) == Some(&b':')
+        && value.as_bytes()[0].is_ascii_alphabetic()
+        && matches!(value.as_bytes().get(2), Some(b'\\' | b'/'));
+    if !(value.starts_with('/') || value.starts_with(r"\\") || windows_volume) {
+        bail!("{flag} requires an absolute path, got `{value}`");
+    }
+    if !is_clean_path(&value) {
+        bail!(
+            "{flag} requires the path as restic records it — no trailing or doubled \
+             separator, no `.` or `..`, and `\\` between the parts of a Windows path — \
+             got `{value}`"
+        );
+    }
+    Ok(value)
+}
+
+/// Whether an absolute path, as [`parse_merge_path`] admits one, is spelled as
+/// restic records it: `/`, `C:\` and a share alone are whole, and below them
+/// every part is a name.
+fn is_clean_path(path: &str) -> bool {
+    let (below, separator) = if let Some(below) = path.strip_prefix('/') {
+        (below, '/')
+    } else if path.contains('/') {
+        return false;
+    } else if let Some(below) = path.strip_prefix(r"\\") {
+        // A share is `\\server\share`: a server alone is no root.
+        if !below.contains('\\') {
+            return false;
+        }
+        (below, '\\')
+    } else {
+        (&path[3..], '\\')
+    };
+    below.is_empty()
+        || below
+            .split(separator)
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 #[cfg(feature = "dev-harness")]
@@ -576,12 +720,151 @@ mod tests {
                 Some(Command::Merge {
                     profile: "myrepo".into(),
                     snapshots: ["aaaa".into(), "bbbb".into()],
+                    options: MergeOptions::default(),
                 })
             );
         }
         assert!(parse(&["merge"]).is_err());
         assert!(parse(&["merge", "myrepo", "aaaa"]).is_err());
         assert!(parse(&["merge", "myrepo", "aaaa", "bbbb", "cccc"]).is_err());
+    }
+
+    /// `--path` names the merged snapshot's one path, in either spelling and
+    /// on either side of the command; it must be absolute, and is refused
+    /// anywhere but on `merge`.
+    #[test]
+    fn merge_path_is_an_absolute_path_for_merge_only() {
+        for (argv, path) in [
+            (
+                &["merge", "r", "aaaa", "bbbb", "--path", "/srv/vms"][..],
+                "/srv/vms",
+            ),
+            (
+                &["--path=/srv/vms", "merge", "r", "aaaa", "bbbb"][..],
+                "/srv/vms",
+            ),
+            (
+                &["merge", "r", "aaaa", "bbbb", "--path", r"C:\VMs"][..],
+                r"C:\VMs",
+            ),
+            (
+                &["merge", "r", "aaaa", "bbbb", "--path", r"\\nas\share"][..],
+                r"\\nas\share",
+            ),
+        ] {
+            assert_eq!(
+                parse(argv).expect("parses").command,
+                Some(Command::Merge {
+                    profile: "r".into(),
+                    snapshots: ["aaaa".into(), "bbbb".into()],
+                    options: MergeOptions {
+                        path: Some(path.into()),
+                        ..MergeOptions::default()
+                    },
+                })
+            );
+        }
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path"]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", "vms"]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path="]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", "C:"]).is_err());
+        // Spelled other than restic records it, the path would not match a
+        // later backup's, which then misses the merge as its parent.
+        for unclean in [
+            "/srv/vms/",
+            "/srv//vms",
+            "/srv/./vms",
+            "/srv/x/../vms",
+            r"C:\VMs\",
+            "C:/VMs",
+            r"\\nas\share\",
+            r"\\nas",
+            r"\\",
+        ] {
+            assert!(
+                parse(&["merge", "r", "aaaa", "bbbb", "--path", unclean]).is_err(),
+                "{unclean}"
+            );
+        }
+        for root in ["/", r"C:\"] {
+            assert!(parse(&["merge", "r", "aaaa", "bbbb", "--path", root]).is_ok());
+        }
+        assert!(parse(&["env", "r", "--path", "/srv"]).is_err());
+        assert!(parse(&["--path", "/srv"]).is_err());
+    }
+
+    /// `--tag` and `--remove-tag` add tags to and drop inherited ones from
+    /// the merged snapshot: repeatable, comma-separated as restic's `--tag`,
+    /// never empty, never both for one tag, and for `merge` only.
+    #[test]
+    fn merge_tags_are_added_and_removed_for_merge_only() {
+        let argv = [
+            "merge",
+            "r",
+            "aaaa",
+            "bbbb",
+            "--tag",
+            "vms,daily",
+            "--tag=weekly",
+            "--remove-tag",
+            "vm-source",
+            "--remove-tag=old,stale",
+        ];
+        assert_eq!(
+            parse(&argv).expect("parses").command,
+            Some(Command::Merge {
+                profile: "r".into(),
+                snapshots: ["aaaa".into(), "bbbb".into()],
+                options: MergeOptions {
+                    path: None,
+                    add_tags: vec!["vms".into(), "daily".into(), "weekly".into()],
+                    remove_tags: vec!["vm-source".into(), "old".into(), "stale".into()],
+                },
+            })
+        );
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag"]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", ""]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", "a,,b"]).is_err());
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--remove-tag="]).is_err());
+        // A missing value does not take the next option for one.
+        assert!(parse(&["merge", "r", "aaaa", "bbbb", "--tag", "--help"]).is_err());
+        assert!(
+            parse(&[
+                "merge",
+                "r",
+                "aaaa",
+                "bbbb",
+                "--remove-tag",
+                "--no-keychain"
+            ])
+            .is_err()
+        );
+        let Some(Command::Merge { options, .. }) =
+            parse(&["merge", "r", "aaaa", "bbbb", "--tag=-x", "--remove-tag=-y"])
+                .expect("parses")
+                .command
+        else {
+            panic!("a merge");
+        };
+        assert_eq!(
+            (options.add_tags, options.remove_tags),
+            (vec!["-x".into()], vec!["-y".into()])
+        );
+        assert!(
+            parse(&[
+                "merge",
+                "r",
+                "aaaa",
+                "bbbb",
+                "--tag",
+                "a",
+                "--remove-tag",
+                "b,a"
+            ])
+            .is_err()
+        );
+        assert!(parse(&["env", "r", "--tag", "a"]).is_err());
+        assert!(parse(&["profiles", "--remove-tag", "a"]).is_err());
     }
 
     /// A flag that silently does nothing would read as broken output; it must
