@@ -263,8 +263,8 @@ Actions' cache, and the VM keeps none between runs: `remote.ps1` gives each
 run `C:\ci-workspaces\wrustic-target`, restores it beforehand from a
 snapshot in the restic repository on the LAN's REST server (run by the driving
 machine, tagged `repo:wrustic`), and deletes it afterwards. A passing run whose
-key — the lock and toolchain files and `rustc -vV` — had no snapshot saves one,
-pruned to third-party dependencies; the repo's three newest are kept. The details are at the top of
+key — the lock and toolchain files and `rustc -vV` — had no snapshot, or that
+built something the snapshot lacks, saves one; the repo's three newest are kept. The details are at the top of
 devtools' `ci/windows/remote.ps1`.
 
 Nothing pins the toolchain, so `stable` drifts. `rustup update` on the VM is
@@ -308,8 +308,8 @@ and the run's target dir all live.
 The first run is cold in two ways — it fetches the whole crates.io graph and
 compiles it three times over, once per step — and takes a bit over ten minutes
 on 4 vCPU, of which the release build alone is about five. After that the
-registry lives in `C:\rust\cargo`, and later runs restore the third-party
-dependencies from restic and rebuild only wrustic's own crates.
+registry lives in `C:\rust\cargo`, and later runs restore the build
+from restic and rebuild wrustic itself only when it changed.
 
 The tree is copied rather than fetched from git: the reason to run this instead
 of pushing a branch is to test what is in front of you, uncommitted changes
