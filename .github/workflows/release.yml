@@ -2,6 +2,14 @@ name: Release (Manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "Runner for the macOS build: the self-hosted macvm runner, or GitHub's macos-latest when it is down or for a run from a branch other than main"
+        type: choice
+        options:
+          - macvm
+          - macos-latest
+        default: macvm
 
 permissions:
   contents: write
@@ -79,7 +87,9 @@ jobs:
             restic_build: linux_arm64
             restic_sha256: a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465
             rpm_arch: aarch64
-          - runner: macos-latest
+          # The organization's macvm runner group takes only this file as it is
+          # on main: a prerelease from another branch picks macos-latest.
+          - runner: ${{ inputs.mac_runner }}
             label: macos-arm64
             features: "--features keychain"
             restic_build: darwin_arm64
@@ -101,6 +111,14 @@ jobs:
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+
+      - name: Restore the cargo target dir (self-hosted runner, restic)
+        # GitHub's cache is unreliable on a self-hosted runner, and GitHub's
+        # runners cannot reach the LAN restic repository: devtools'
+        # claude/github-runners.md, "Build cache".
+        if: runner.environment == 'self-hosted'
+        run: gha-cargo-cache restore release-${{ matrix.label }}
 
       - name: Build
         run: cargo build --release ${{ matrix.features }}
@@ -183,6 +201,13 @@ jobs:
             # uninstaller rides along in the payload: whatever version is on
             # the machine, the script that removes it is next to it.
             install -m 0755 ci/macos/uninstall.sh pkgroot/opt/wrustic/uninstall.sh
+            # Copied again without its extended attributes (-X), which a
+            # self-hosted Mac may stamp on what cargo writes and pkgbuild would
+            # archive as a `._wrustic` beside it. Removed first: a copy over an
+            # existing file keeps that file's attributes.
+            rm pkgroot/opt/wrustic/wrustic
+            cp -X target/release/wrustic pkgroot/opt/wrustic/wrustic
+            chmod 0755 pkgroot/opt/wrustic/wrustic
             mkdir -p scripts
             cat > scripts/postinstall <<'POSTINSTALL'
           #!/bin/sh
@@ -197,6 +222,11 @@ jobs:
               --version "${version}" \
               --install-location / \
               "dist/wrustic-${{ matrix.label }}.pkg"
+            pkgutil --payload-files "dist/wrustic-${{ matrix.label }}.pkg" > pkg-contents
+            if grep -E '(^|/)\._' pkg-contents >&2; then
+              echo "the payload's files carry extended attributes" >&2
+              exit 1
+            fi
           else
             arch="${{ matrix.label }}"
             arch="${arch#linux-}"
@@ -283,6 +313,10 @@ jobs:
           name: wrustic-${{ matrix.label }}
           path: out/*
           if-no-files-found: error
+
+      - name: Save the cargo target dir (self-hosted runner, restic)
+        if: success() && runner.environment == 'self-hosted'
+        run: gha-cargo-cache save release-${{ matrix.label }}
 
   create-release:
     needs: [setup, build]

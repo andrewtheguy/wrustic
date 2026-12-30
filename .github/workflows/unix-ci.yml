@@ -21,6 +21,14 @@ name: Unix CI
 # a *required* status check and a red one never stops a merge.
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "Runner for the macOS tests: the self-hosted macvm runner, or GitHub's macos-latest when it is down or for a run from a branch other than main"
+        type: choice
+        options:
+          - macvm
+          - macos-latest
+        default: macvm
 
 jobs:
   test:
@@ -29,13 +37,21 @@ jobs:
       # which is the whole point of running them.
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, macos-latest]
+        runner: [ubuntu-latest, "${{ inputs.mac_runner }}"]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+
+      - name: Restore the cargo target dir (self-hosted runner, restic)
+        # GitHub's cache is unreliable on a self-hosted runner, and GitHub's
+        # runners cannot reach the LAN restic repository: devtools'
+        # claude/github-runners.md, "Build cache".
+        if: runner.environment == 'self-hosted'
+        run: gha-cargo-cache restore ci-macos
 
       # libdbus: `--all-features` turns on `keychain`, whose Linux backend is
       # the D-Bus secret service and needs it to build. The shipped Linux binary
@@ -57,3 +73,7 @@ jobs:
       # credential store and stay out of CI; everything else runs.
       - name: Test
         run: cargo test --all-features
+
+      - name: Save the cargo target dir (self-hosted runner, restic)
+        if: success() && runner.environment == 'self-hosted'
+        run: gha-cargo-cache save ci-macos
